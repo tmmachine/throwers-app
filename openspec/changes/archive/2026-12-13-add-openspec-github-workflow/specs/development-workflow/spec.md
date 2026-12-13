@@ -1,0 +1,83 @@
+# Spec Delta
+
+## Purpose
+
+Define cómo se planifica, aprueba, implementa y verifica un cambio antes de tocar código de producción, manteniendo GitHub Issues y OpenSpec como fuentes de verdad conectadas.
+
+## ADDED Requirements
+
+### Requirement: Issue intake creates an OpenSpec change
+
+El sistema SHALL convertir una issue abierta con la etiqueta `agent:plan` o `spec` en una rama `feature/issue-<numero>-<slug>` y un change de OpenSpec con `proposal.md`, `specs/` y `design.md`.
+
+#### Scenario: Issue apta para planificación
+- **WHEN** un maintainer aplica `agent:plan` a una issue abierta
+- **THEN** el agente crea la rama desde `develop`, genera el change en `openspec/changes/` y comenta el resumen en la issue
+
+#### Scenario: Issue sin información suficiente
+- **WHEN** la issue no describe objetivo, criterios de aceptación o restricciones
+- **THEN** el agente no crea el change y pide la información que falta en la issue
+
+### Requirement: Implementation requires an approved change
+
+El sistema SHALL impedir que se modifique código de producción sin un change aprobado en `openspec/changes/<change>/` con `proposal.md`, `specs/`, `design.md` y `tasks.md`.
+
+#### Scenario: Change pendiente de aprobación
+- **WHEN** el change existe pero la issue sigue en `status:awaiting-approval`
+- **THEN** el agente no implementa tareas ni modifica `src/`, `drizzle/` o `package.json`
+
+#### Scenario: Aprobación explícita
+- **WHEN** un maintainer comenta `/approve` o aplica `status:approved`
+- **THEN** el agente genera `tasks.md` y puede iniciar la implementación
+
+### Requirement: Tasks drive delegated implementation
+
+El sistema SHALL descomponer la implementación en tareas atómicas verificables y delegar cada bloque independiente a un subagente con solo `design.md` y la tarea actual.
+
+#### Scenario: Ejecución de un bloque
+- **WHEN** un bloque de `tasks.md` no tiene dependencias pendientes
+- **THEN** el subagente implementa solo ese bloque, ejecuta la verificación indicada y devuelve el diff para revisión
+
+#### Scenario: Revisión contra la spec
+- **WHEN** un bloque termina
+- **THEN** un subagente revisor contrasta el diff con los criterios de `specs/` y reporta hallazgos antes de marcar la tarea como completada
+
+### Requirement: Post-edit verification runs automatically
+
+El sistema SHALL ejecutar ESLint sobre los archivos cambiados y `tsc --noEmit` después de cada edición de código, y SHALL devolver el error al agente si la verificación falla.
+
+#### Scenario: Edición válida
+- **WHEN** el agente edita un archivo TypeScript y no hay errores
+- **THEN** el hook termina con código 0 y la tarea puede continuar
+
+#### Scenario: Edición inválida
+- **WHEN** una edición introduce un error de lint o de tipos
+- **THEN** el hook termina con código distinto de 0 y el agente recibe el mensaje de error en el resultado de la herramienta
+
+### Requirement: CI gates code changes on OpenSpec
+
+El sistema SHALL validar `openspec validate --all --strict` y SHALL bloquear una pull request que cambie código de aplicación sin un change de OpenSpec asociado, salvo que lleve la etiqueta `spec:skip`.
+
+#### Scenario: PR con change
+- **WHEN** una PR modifica `src/` y añade o actualiza `openspec/changes/**`
+- **THEN** el gate de CI pasa y publica el resumen en la PR
+
+#### Scenario: PR sin change
+- **WHEN** una PR modifica `src/` sin tocar `openspec/changes/**` ni referenciar un change
+- **THEN** el gate falla con un mensaje que explica cómo crear el change
+
+#### Scenario: Excepción justificada
+- **WHEN** una PR de código lleva la etiqueta `spec:skip`
+- **THEN** el gate no bloquea y deja constancia de la excepción en el comentario
+
+### Requirement: Issue dispatch is restricted to trusted actors
+
+El sistema SHALL ejecutar el agente headless solo para labels `agent:plan`/`agent:implement` o comentarios `/agent`/`/approve` de personas con asociación `OWNER`, `MEMBER` o `COLLABORATOR`.
+
+#### Scenario: Comando de maintainer
+- **WHEN** un maintainer comenta `/agent` o `/approve` en una issue
+- **THEN** el workflow ejecuta OpenCode en modo headless y responde en el hilo de la issue
+
+#### Scenario: Comando de usuario no confiable
+- **WHEN** un usuario sin asociación de confianza comenta `/agent`
+- **THEN** el workflow no ejecuta el agente y registra el motivo
