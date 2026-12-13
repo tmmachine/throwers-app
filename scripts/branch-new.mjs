@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
 
 const TYPES = {
-  feature: { base: "develop", prefix: "feature" },
-  fix: { base: "develop", prefix: "fix" },
-  hotfix: { base: "main", prefix: "hotfix" },
-  release: { base: "develop", prefix: "release" },
+  feature: { from: "develop", to: "develop", prefix: "feature" },
+  fix: { from: "develop", to: "develop", prefix: "fix" },
+  hotfix: { from: "main", to: "main", prefix: "hotfix" },
+  release: { from: "develop", to: "main", prefix: "release" },
 };
 
 function fail(message) {
@@ -48,18 +48,18 @@ if (status) fail("Hay cambios sin commitear. Haz commit o stash primero.");
 
 run("git", ["fetch", "origin", "--prune"], { quiet: true });
 
-const base = `origin/${config.base}`;
+const source = `origin/${config.from}`;
 try {
-  run("git", ["rev-parse", "--verify", base], { quiet: true });
+  run("git", ["rev-parse", "--verify", source], { quiet: true });
 } catch {
-  fail(`No existe ${base}.`);
+  fail(`No existe ${source}.`);
 }
 
 const slug = type === "release" ? name : slugify(name);
 const branch = `${config.prefix}/${slug}`;
 
-run("git", ["checkout", "-B", branch, base], { quiet: true });
-console.log(`Rama ${branch} creada desde ${config.base}.`);
+run("git", ["checkout", "-B", branch, source], { quiet: true });
+console.log(`Rama ${branch} creada desde ${config.from}.`);
 
 if (type === "release") {
   run("npm", ["version", name, "--no-git-tag-version"]);
@@ -73,5 +73,5 @@ Siguientes pasos:
   1. Implementa y haz commits Conventional Commits.
   2. npm run check
   3. git push -u origin ${branch}
-  4. gh pr create --base ${config.base} --head ${branch} --fill
+  4. gh pr create --base ${config.to} --head ${branch} --fill
 `);
