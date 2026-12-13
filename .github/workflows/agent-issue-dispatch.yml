@@ -129,9 +129,10 @@ jobs:
 
       - name: Install OpenCode
         run: |
-          curl -fsSL https://opencode.ai/install | bash -s -- --no-modify-path
-          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
-          "$HOME/.opencode/bin/opencode" --version
+          # El instalador oficial sirve la línea V1; el flujo usa la API V2
+          # (ctx.tool.hook). Fijamos la versión para que CI sea reproducible.
+          npm install -g @opencode/cli@2.5.1
+          opencode --version
 
       - name: Configure git
         env:
