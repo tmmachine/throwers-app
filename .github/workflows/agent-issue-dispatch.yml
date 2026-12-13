@@ -174,17 +174,9 @@ jobs:
           EOF
 
           set +e
-          # Invocamos la CLI mediante un script de Node que llama directamente al cliente de opencode
-          node -e '
-            const { spawnSync } = require("child_process");
-            const fs = require("fs");
-            const msg = fs.readFileSync(process.argv[1], "utf8");
-            const res = spawnSync("opencode", ["run", "--standalone", "--agent", "build", "--auto", "--model", process.env.OPENCODE_MODEL, msg], {
-              stdio: "inherit",
-              env: process.env
-            });
-            process.exit(res.status ?? 1);
-          ' "$prompt_file" 2>&1 | tee /tmp/opencode-agent.log
+          # Ejecutamos directamente el binario subyacente de opencode CLI sin pasar por el wrapper de shell de npm
+          node $(npm root -g)/@opencode/cli-linux-x64/bin/opencode.exe run --standalone --agent build --auto --model "$OPENCODE_MODEL" < "$prompt_file" 2>&1 \
+            | tee /tmp/opencode-agent.log
           status=${PIPESTATUS[0]}
           rm -f "$prompt_file"
           echo "status=$status" >> "$GITHUB_OUTPUT"
