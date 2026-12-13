@@ -1,0 +1,93 @@
+name: Especificación (SDD)
+description: Propuesta que se convertirá en spec antes de implementarse.
+title: "[Spec] "
+labels: ["spec", "sdd"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Esta issue es el origen de una spec. No empieces la implementación hasta
+        que el workflow `Spec intake` aplique `spec:ready` y la spec esté
+        mergeada en `develop`.
+  - type: input
+    id: context
+    attributes:
+      label: Contexto / problema
+      description: ¿Qué necesidad o problema motiva el cambio?
+      placeholder: Como entrenador necesito...
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Resultado esperado
+      description: Describe el comportamiento observable al terminar.
+      placeholder: Al guardar una sesión, el atleta puede...
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Alcance
+      description: Qué incluye esta spec (pantallas, datos, endpoints, workflows).
+      placeholder: |
+        - Nueva tabla ...
+        - Formulario ...
+    validations:
+      required: true
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Fuera de alcance
+      description: Qué NO se va a hacer en esta iteración.
+    validations:
+      required: false
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Criterios de aceptación
+      description: Lista verificable. Cada criterio debe poder comprobarse.
+      placeholder: |
+        - [ ] Se puede crear ...
+        - [ ] El cálculo devuelve ...
+    validations:
+      required: true
+  - type: textarea
+    id: technical
+    attributes:
+      label: Notas técnicas / diseño
+      description: Esquema, migraciones, componentes, riesgos técnicos.
+    validations:
+      required: false
+  - type: textarea
+    id: risks
+    attributes:
+      label: Riesgos y dependencias
+      description: Dependencias, impacto en datos existentes, alternativas.
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Área
+      options:
+        - Lanzamientos
+        - Fuerza / potencia
+        - Control de carga y molestias
+        - Datos / esquema
+        - UI / UX
+        - Infraestructura / DevOps
+        - Documentación
+    validations:
+      required: true
+  - type: checkboxes
+    id: ready
+    attributes:
+      label: Definition of Ready
+      options:
+        - label: La issue describe un resultado verificable.
+          required: true
+        - label: Los criterios de aceptación están claros.
+          required: true
+        - label: Se ha identificado el alcance y lo que queda fuera.
+          required: true

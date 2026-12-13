@@ -8,3 +8,10 @@ build/
 *.db-journal
 *.sqlite
 .DS_Store
+
+# sqlite wal/shm
+*.db-wal
+*.db-shm
+
+# typescript
+*.tsbuildinfo
