@@ -155,7 +155,8 @@ jobs:
           ISSUE_NUMBER: ${{ steps.issue.outputs.number }}
           PHASE: ${{ steps.phase.outputs.phase }}
         run: |
-          prompt=$(cat <<EOF
+          prompt_file=$(mktemp)
+          cat <<EOF > "$prompt_file"
           Usa la skill openspec-github-workflow.
 
           Repositorio: ${GITHUB_REPOSITORY}
@@ -172,12 +173,12 @@ jobs:
           - Si la fase es implement, continúa desde tasks.md y abre la PR al terminar.
           - Comenta el resultado en la issue con gh issue comment.
           EOF
-          )
 
           set +e
-          opencode run --standalone --agent build --auto --model "$OPENCODE_MODEL" "$prompt" 2>&1 \
+          opencode run --standalone --agent build --auto --model "$OPENCODE_MODEL" --file "$prompt_file" 2>&1 \
             | tee /tmp/opencode-agent.log
           status=${PIPESTATUS[0]}
+          rm -f "$prompt_file"
           echo "status=$status" >> "$GITHUB_OUTPUT"
           exit 0
 
