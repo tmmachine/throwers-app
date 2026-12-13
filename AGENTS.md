@@ -98,7 +98,8 @@ Reglas:
 - Nunca hagas push directo a `main` ni `develop`; todo entra por PR.
 - Usa merge commits (`--no-ff` / botón "Merge pull request"), no squash, para conservar la trazabilidad gitflow.
 - Borra la rama tras el merge (el repo tiene `delete_branch_on_merge` activado).
-- Los PR `develop` → `main` son promociones de release; `main` → `develop` son back-merges.
+- **Nunca abras una PR `develop` → `main`.** La promoción se hace desde `release/*`; si usas `develop` como head, GitHub borraría `develop` al mergear.
+- Los PR `main` → `develop` son back-merges de release.
 - El workflow `Gitflow` valida rama y base de cada PR.
 
 ## Commits y Pull Requests
