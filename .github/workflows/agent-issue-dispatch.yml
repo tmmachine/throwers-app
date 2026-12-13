@@ -113,7 +113,10 @@ jobs:
         with:
           ref: develop
           fetch-depth: 0
-          token: ${{ github.token }}
+          # Un PAT (AGENT_PAT) evita la limitación de eventos recursivos de
+          # GITHUB_TOKEN. Sin PAT se usa el token del workflow y las PR del
+          # agente requerirán relanzar los checks a mano.
+          token: ${{ secrets.AGENT_PAT != '' && secrets.AGENT_PAT || github.token }}
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -126,13 +129,13 @@ jobs:
 
       - name: Install OpenCode
         run: |
-          curl -fsSL https://opencode.ai/install | bash
-          export PATH="$HOME/.opencode/bin:$PATH"
-          opencode --version
+          curl -fsSL https://opencode.ai/install | bash -s -- --no-modify-path
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+          "$HOME/.opencode/bin/opencode" --version
 
       - name: Configure git
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.AGENT_PAT != '' && secrets.AGENT_PAT || github.token }}
         run: |
           git config user.name "opencode[bot]"
           git config user.email "opencode[bot]@users.noreply.github.com"
@@ -143,8 +146,8 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GH_TOKEN: ${{ github.token }}
-          OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'google/gemini-2.5-pro' }}
+          GH_TOKEN: ${{ secrets.AGENT_PAT != '' && secrets.AGENT_PAT || github.token }}
+          OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'google/gemini-pro-latest' }}
           ISSUE_NUMBER: ${{ steps.issue.outputs.number }}
           PHASE: ${{ steps.phase.outputs.phase }}
         run: |
@@ -177,7 +180,7 @@ jobs:
       - name: Comment on issue
         if: always()
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.AGENT_PAT != '' && secrets.AGENT_PAT || github.token }}
           ISSUE_NUMBER: ${{ steps.issue.outputs.number }}
           PHASE: ${{ steps.phase.outputs.phase }}
         run: |
