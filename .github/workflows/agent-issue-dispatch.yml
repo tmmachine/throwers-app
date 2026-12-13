@@ -174,8 +174,8 @@ jobs:
           EOF
 
           set +e
-          # Ejecutamos directamente el binario subyacente de opencode CLI sin pasar por el wrapper de shell de npm
-          node $(npm root -g)/@opencode/cli-linux-x64/bin/opencode.exe run --standalone --agent build --auto --model "$OPENCODE_MODEL" < "$prompt_file" 2>&1 \
+          # Usamos opencode mini con --command o el archivo temporal
+          opencode mini --standalone --auto --model "$OPENCODE_MODEL" --file "$prompt_file" 2>&1 \
             | tee /tmp/opencode-agent.log
           status=${PIPESTATUS[0]}
           rm -f "$prompt_file"
