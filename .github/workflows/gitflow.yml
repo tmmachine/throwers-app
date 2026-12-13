@@ -1,0 +1,70 @@
+name: Gitflow
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  validate:
+    name: Validate branch and target
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check gitflow rules
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const head = pr.head.ref;
+            const base = pr.base.ref;
+            const body = pr.body ?? "";
+
+            const rules = [
+              { match: /^feature\//, base: "develop", spec: true, label: "feature/*" },
+              { match: /^fix\//, base: "develop", spec: false, label: "fix/*" },
+              { match: /^spec\//, base: "develop", spec: false, label: "spec/*" },
+              { match: /^chore\//, base: "develop", spec: false, label: "chore/*" },
+              { match: /^docs\//, base: "develop", spec: false, label: "docs/*" },
+              { match: /^refactor\//, base: "develop", spec: false, label: "refactor/*" },
+              { match: /^perf\//, base: "develop", spec: false, label: "perf/*" },
+              { match: /^dependabot\//, base: "develop", spec: false, label: "dependabot/*" },
+              { match: /^release\//, base: "main", spec: false, label: "release/*" },
+              { match: /^hotfix\//, base: "main", spec: false, label: "hotfix/*" },
+            ];
+
+            const rule = rules.find((item) => item.match.test(head));
+
+            if (head === "develop" && base === "main") {
+              core.info("Promoción de release: develop → main.");
+              return;
+            }
+            if (head === "main" && base === "develop") {
+              core.info("Back-merge de release: main → develop.");
+              return;
+            }
+
+            if (!rule) {
+              core.setFailed(
+                `La rama "${head}" no sigue gitflow. Usa feature/*, fix/*, spec/*, release/*, hotfix/*, chore/*, docs/*, refactor/* o perf/*.`
+              );
+              return;
+            }
+
+            if (base !== rule.base) {
+              core.setFailed(
+                `La rama ${rule.label} debe abrir PR contra "${rule.base}", no contra "${base}".`
+              );
+              return;
+            }
+
+            if (rule.spec && !/(spec|refs|closes|fixes)\s*:?\s*#\d+/i.test(body)) {
+              core.setFailed(
+                "Una PR de feature/* debe enlazar su spec en el cuerpo, por ejemplo: Spec: #12"
+              );
+              return;
+            }
+
+            core.info(`OK: ${head} → ${base}`);

@@ -1,0 +1,46 @@
+name: Spec check
+
+on:
+  pull_request:
+    paths:
+      - "specs/**"
+  push:
+    branches: [develop]
+    paths:
+      - "specs/**"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate specs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Validate changed specs
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch origin "${{ github.base_ref }}" --depth=1
+            files=$(git diff --name-only --diff-filter=ACMR "origin/${{ github.base_ref }}...HEAD" -- 'specs/*.md')
+          else
+            files=$(git diff --name-only --diff-filter=ACMR "${{ github.event.before }}...${{ github.sha }}" -- 'specs/*.md' || true)
+          fi
+
+          if [ -z "$files" ]; then
+            echo "No hay specs modificadas."
+            exit 0
+          fi
+
+          echo "Validando: $files"
+          node scripts/validate-specs.mjs $files

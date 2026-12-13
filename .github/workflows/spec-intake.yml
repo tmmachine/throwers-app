@@ -1,0 +1,43 @@
+name: Spec intake
+
+on:
+  issues:
+    types: [opened, edited, labeled]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  validate:
+    name: Validate spec issue
+    if: |
+      contains(github.event.issue.labels.*.name, 'spec') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'spec')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Validate issue body
+        id: spec
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: node .github/scripts/validate-issue.mjs
+
+      - name: Apply readiness labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          VALID: ${{ steps.spec.outputs.valid }}
+        run: |
+          if [ "$VALID" = "true" ]; then
+            gh issue edit "$ISSUE_NUMBER" --add-label "spec:ready" --remove-label "spec:invalid" || true
+          else
+            gh issue edit "$ISSUE_NUMBER" --add-label "spec:invalid" --remove-label "spec:ready" || true
+          fi
