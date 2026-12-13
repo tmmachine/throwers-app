@@ -66,7 +66,7 @@ npm run git:feature -- nombre-corto
 
 ```bash
 npm run git:release -- 0.2.0
-# crea release/0.2.0 desde main, sube versión y abre PR a main
+# crea release/0.2.0 desde develop, sube versión y abre PR a main
 ```
 
 - La release se mergea a `main` con merge commit.
@@ -90,7 +90,7 @@ Sale de `main`, se mergea a `main` y se back-mergea a `develop`. Requiere issue 
 | `feature/<slug>` | `develop` | `develop` | Nuevas funcionalidades. Requiere spec. |
 | `fix/<slug>` | `develop` | `develop` | Correcciones no urgentes. |
 | `spec/<issue>-<slug>` | `develop` | `develop` | Documento de especificación. |
-| `release/<version>` | `main` | `main` | Preparación de release y bump de versión. |
+| `release/<version>` | `develop` | `main` | Preparación de release, estabilización y bump de versión. |
 | `hotfix/<slug>` | `main` | `main` y `develop` | Corrección urgente en producción. |
 
 Reglas:
@@ -138,7 +138,7 @@ chore(scope): descripción
 | `npm run spec:new -- <n>` | Convierte una issue en spec + rama + PR. |
 | `npm run git:feature -- <slug>` | Crea `feature/<slug>` desde `develop`. |
 | `npm run git:fix -- <slug>` | Crea `fix/<slug>` desde `develop`. |
-| `npm run git:release -- <version>` | Crea `release/<version>` desde `main` y hace el bump de versión. |
+| `npm run git:release -- <version>` | Crea `release/<version>` desde `develop` y hace el bump de versión. |
 | `npm run git:hotfix -- <slug>` | Crea `hotfix/<slug>` desde `main`. |
 
 ### GitHub Actions
