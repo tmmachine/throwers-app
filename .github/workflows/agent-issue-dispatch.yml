@@ -172,7 +172,7 @@ jobs:
           )
 
           set +e
-          opencode run --standalone --agent build --auto --model "$OPENCODE_MODEL" "$prompt" 2>&1 \
+          opencode run --standalone --agent build --auto --model "$OPENCODE_MODEL" -- "$prompt" 2>&1 \
             | tee /tmp/opencode-agent.log
           status=${PIPESTATUS[0]}
           echo "status=$status" >> "$GITHUB_OUTPUT"
