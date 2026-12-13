@@ -231,11 +231,18 @@ Todas las automatizaciones locales asumen `gh` autenticado y el remoto `origin` 
 
 ### Limitación conocida
 
-Los commits y PR creados por un workflow con `GITHUB_TOKEN` no disparan otros workflows (GitHub suprime los eventos recursivos). Si el agente abre una PR y CI no arranca, relanza el workflow manualmente:
+Los commits y PR creados por un workflow con `GITHUB_TOKEN` no disparan otros workflows (GitHub suprime los eventos recursivos). Dos soluciones:
+
+1. **Recomendada:** crea un secret `AGENT_PAT` (fine-grained: `contents: write`, `issues: write`, `pull-requests: write`). `Agent dispatch` lo usa para checkout, push y PR, y los checks arrancan solos.
+2. Sin PAT, relanza los checks y reabre la PR para disparar `Gitflow`:
 
 ```bash
 gh workflow run ci.yml --ref feature/issue-<num>-<slug>
+gh workflow run ci-openspec.yml --ref feature/issue-<num>-<slug>
+gh pr close <pr> && gh pr reopen <pr>
 ```
+
+El modelo del agente se configura con la variable de repositorio `OPENCODE_MODEL` (por defecto `google/gemini-pro-latest`). El secret `GEMINI_API_KEY` es obligatorio.
 
 ## Reglas de Desarrollo
 
