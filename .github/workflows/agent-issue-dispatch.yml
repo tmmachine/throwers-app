@@ -174,7 +174,7 @@ jobs:
           EOF
 
           set +e
-          opencode run --standalone --agent build --auto --model "$OPENCODE_MODEL" --file "$prompt_file" 2>&1 \
+          opencode run --standalone --agent build --auto --model "$OPENCODE_MODEL" < "$prompt_file" 2>&1 \
             | tee /tmp/opencode-agent.log
           status=${PIPESTATUS[0]}
           rm -f "$prompt_file"
