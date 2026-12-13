@@ -1,0 +1,30 @@
+schema: spec-driven
+
+context: |
+  Language: es
+  All artifacts must be written in es.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+skillsScope: project
+
+rules:
+  proposal:
+    - Referencia siempre la issue de GitHub (`#<num>`) y su enlace.
+    - Declara capacidades nuevas o modificadas; no inventes requisitos.
+    - Incluye qué queda fuera de alcance.
+  tasks:
+    - Cada tarea debe ser atómica e indicar cómo verificarla.
+    - Ejecuta `./scripts/post-edit-hook.sh` antes de marcar una tarea como completada.
+  design:
+    - Documenta las decisiones técnicas y las alternativas descartadas.
+    - Incluye riesgos y mitigaciones.
+
+operations:
+  apply:
+    guidance:
+      - No modifiques código de producción sin un change aprobado.
+      - Sincroniza el progreso con `gh issue comment`.
+      - Usa subagentes limpios para implementar y revisar cada bloque.
+  archive:
+    guidance:
+      - Ejecuta `npm run check` y `npx @fission-ai/openspec@2.4.1 validate --all --strict` antes de archivar.
+      - Resume el resultado en la issue antes de cerrar.

@@ -1,0 +1,203 @@
+name: Agent dispatch
+
+on:
+  issues:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Número de issue
+        required: true
+        type: string
+      phase:
+        description: Fase a ejecutar
+        required: true
+        type: choice
+        options: [plan, implement, approve]
+        default: plan
+
+concurrency:
+  group: agent-issue-${{ github.event.issue.number || inputs.issue }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  dispatch:
+    name: Run OpenCode
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issues' &&
+        (github.event.label.name == 'agent:plan' || github.event.label.name == 'agent:implement') &&
+        github.event.sender.type != 'Bot') ||
+      (github.event_name == 'issue_comment' &&
+        (startsWith(github.event.comment.body, '/agent') || startsWith(github.event.comment.body, '/approve')) &&
+        github.event.comment.user.type != 'Bot')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Verify actor
+        id: actor
+        env:
+          EVENT: ${{ github.event_name }}
+          ASSOCIATION: ${{ github.event.comment.author_association || '' }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ] || [ "$EVENT" = "issues" ]; then
+            echo "trusted=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          case "$ASSOCIATION" in
+            OWNER|MEMBER|COLLABORATOR) echo "trusted=true" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "trusted=false" >> "$GITHUB_OUTPUT"
+              echo "Actor no confiable: $ASSOCIATION"
+              ;;
+          esac
+
+      - name: Stop untrusted actor
+        if: steps.actor.outputs.trusted != 'true'
+        run: |
+          echo "::error::Solo OWNER, MEMBER o COLLABORATOR pueden ejecutar el agente."
+          exit 1
+
+      - name: Resolve phase
+        id: phase
+        env:
+          EVENT: ${{ github.event_name }}
+          LABEL: ${{ github.event.label.name || '' }}
+          COMMENT: ${{ github.event.comment.body || '' }}
+          INPUT_PHASE: ${{ inputs.phase || 'plan' }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            phase="$INPUT_PHASE"
+          elif [ "$EVENT" = "issues" ]; then
+            case "$LABEL" in
+              agent:plan) phase=plan ;;
+              agent:implement) phase=implement ;;
+              *) phase=plan ;;
+            esac
+          else
+            case "$COMMENT" in
+              /approve*) phase=approve ;;
+              /agent*implement*) phase=implement ;;
+              *) phase=plan ;;
+            esac
+          fi
+          echo "phase=$phase" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve issue number
+        id: issue
+        env:
+          EVENT: ${{ github.event_name }}
+          ISSUE: ${{ github.event.issue.number || '' }}
+          INPUT_ISSUE: ${{ inputs.issue || '' }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            number="$INPUT_ISSUE"
+          else
+            number="$ISSUE"
+          fi
+          if [ -z "$number" ]; then
+            echo "::error::No se pudo determinar el número de issue."
+            exit 1
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout develop
+        uses: actions/checkout@v4
+        with:
+          ref: develop
+          fetch-depth: 0
+          token: ${{ github.token }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install OpenCode
+        run: |
+          curl -fsSL https://opencode.ai/install | bash
+          export PATH="$HOME/.opencode/bin:$PATH"
+          opencode --version
+
+      - name: Configure git
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "opencode[bot]"
+          git config user.email "opencode[bot]@users.noreply.github.com"
+          gh auth setup-git
+
+      - name: Run OpenCode
+        id: agent
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'google/gemini-2.5-pro' }}
+          ISSUE_NUMBER: ${{ steps.issue.outputs.number }}
+          PHASE: ${{ steps.phase.outputs.phase }}
+        run: |
+          prompt=$(cat <<EOF
+          Usa la skill openspec-github-workflow.
+
+          Repositorio: ${GITHUB_REPOSITORY}
+          Issue: #${ISSUE_NUMBER}
+          Fase: ${PHASE}
+          Rama base: develop
+
+          Reglas:
+          - No hagas push a main ni a develop.
+          - No commitees secretos, .env ni data/*.db.
+          - Ejecuta ./scripts/post-edit-hook.sh tras cada edición de código.
+          - Si la fase es plan, detente tras publicar la propuesta y la etiqueta status:awaiting-approval.
+          - Si la fase es approve, genera tasks.md y comienza la implementación.
+          - Si la fase es implement, continúa desde tasks.md y abre la PR al terminar.
+          - Comenta el resultado en la issue con gh issue comment.
+          EOF
+          )
+
+          set +e
+          opencode run --agent build --auto --model "$OPENCODE_MODEL" "$prompt" 2>&1 \
+            | tee /tmp/opencode-agent.log
+          status=${PIPESTATUS[0]}
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Comment on issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ steps.issue.outputs.number }}
+          PHASE: ${{ steps.phase.outputs.phase }}
+        run: |
+          if [ -f /tmp/opencode-agent.log ]; then
+            body=$(tail -c 60000 /tmp/opencode-agent.log)
+          else
+            body="El agente no produjo salida."
+          fi
+          gh issue comment "$ISSUE_NUMBER" --body "### Agent dispatch ($PHASE)
+
+          <details><summary>Salida de OpenCode</summary>
+
+          \`\`\`
+          $body
+          \`\`\`
+
+          </details>" || true
+
+      - name: Fail if agent failed
+        if: steps.agent.outputs.status != '0'
+        run: |
+          echo "::error::OpenCode terminó con código ${{ steps.agent.outputs.status }}"
+          exit 1

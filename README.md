@@ -41,25 +41,35 @@ ruta, define `DATABASE_PATH` con una ruta absoluta o relativa al proyecto (ver
 | `npm run db:seed` | Carga implementos y ejercicios base |
 | `npm run setup` / `db:setup` | Migraciones + seed idempotentes |
 | `npm run check` | Lint + typecheck + build |
-| `npm run spec:new -- <n>` | Convierte una issue en spec, rama y PR |
+| `npm run openspec:validate` | Valida todos los changes y specs de OpenSpec |
+| `npm run openspec:list` | Lista los changes activos |
+| `npm run spec:gate` | Comprueba que el código tiene su change de OpenSpec |
+| `npm run post-edit` | ESLint de archivos cambiados + typecheck |
 | `npm run git:feature -- <slug>` | Crea `feature/<slug>` desde `develop` |
 | `npm run git:fix -- <slug>` | Crea `fix/<slug>` desde `develop` |
 | `npm run git:release -- <version>` | Crea `release/<version>` y sube la versión |
 | `npm run git:hotfix -- <slug>` | Crea `hotfix/<slug>` desde `main` |
 
-## Flujo de trabajo (SDD + gitflow)
+## Flujo de trabajo (OpenSpec + gitflow)
 
-El proceso completo está en `AGENTS.md`. Resumen:
+El proceso completo está en `AGENTS.md` y en la skill
+`.agents/skills/openspec-github-workflow/SKILL.md`. Resumen:
 
-1. Abre una issue con la plantilla **Especificación (SDD)**. El workflow
-   `Spec intake` validará el contenido y aplicará `spec:ready`.
-2. `npm run spec:new -- <issue>` genera `specs/<issue>-<slug>.md`, la rama
-   `spec/<issue>-<slug>` y una PR a `develop`.
-3. Con la spec mergeada, `npm run git:feature -- <slug>` crea la rama de
-   implementación. La PR a `develop` debe incluir `Spec: #<issue>`.
-4. `CI`, `Gitflow` y `Spec check` validan cada PR. Nada entra en `main` o
-   `develop` por push directo.
-5. `npm run git:release -- <version>` abre la promoción a `main`; el workflow
+1. Abre una issue con la plantilla **Especificación (SDD)** y la etiqueta
+   `agent:plan`.
+2. El agente (o tú) crea la rama `feature/issue-<n>-<slug>`, el change
+   `openspec/changes/issue-<n>-<slug>/` con `proposal.md`, `specs/` y
+   `design.md`, y comenta la propuesta en la issue. La issue queda en
+   `status:awaiting-approval`.
+3. Un maintainer responde `/approve` o aplica `status:approved`. Solo entonces
+   se genera `tasks.md` y se implementa, delegando bloques a subagentes.
+4. `./scripts/post-edit-hook.sh` ejecuta ESLint + typecheck tras cada edición.
+5. `CI` y `OpenSpec` validan la PR; `OpenSpec` bloquea código sin change (salvo
+   `spec:skip`). `Gitflow` valida rama y base. Nada entra en `main` o `develop`
+   por push directo.
+6. Al cerrar, `openspec archive` mueve el change a `archive/` y actualiza
+   `openspec/specs/`. La PR a `develop` incluye `Closes #<n>`.
+7. `npm run git:release -- <version>` abre la promoción a `main`; el workflow
    `Release` crea el tag y la GitHub Release.
 
 ## Rutas
@@ -96,3 +106,8 @@ serie). Tonelaje, 1RM estimado y volumen semanal se calculan a partir de ellos.
   Components y Server Actions).
 - Las páginas que leen la base de datos son dinámicas.
 - Las migraciones generadas viven en `drizzle/` y deben commitearse.
+- Las specs viven en `openspec/`; `openspec/specs/` es el comportamiento actual
+  y `openspec/changes/` los cambios planificados. No edites `openspec/specs/` a
+  mano para cerrar un cambio.
+- El plugin `.opencode/plugins/post-edit/index.ts` ejecuta el hook tras `edit` y
+  `write`. Si trabajas fuera de OpenCode, ejecuta `npm run post-edit`.
