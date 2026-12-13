@@ -1,47 +1,29 @@
 name: Especificación (SDD)
-description: Propuesta que se convertirá en spec antes de implementarse.
+description: Propuesta que se convertirá en un change de OpenSpec antes de implementarse.
 title: "[Spec] "
-labels: ["spec", "sdd"]
+labels: ["spec", "agent:plan"]
 body:
   - type: markdown
     attributes:
       value: |
-        Esta issue es el origen de una spec. No empieces la implementación hasta
-        que el workflow `Spec intake` aplique `spec:ready` y la spec esté
-        mergeada en `develop`.
+        Esta issue es el origen de un change de OpenSpec. No empieces la
+        implementación hasta que un maintainer responda `/approve` o aplique
+        `status:approved`.
   - type: input
-    id: context
+    id: objective
     attributes:
-      label: Contexto / problema
-      description: ¿Qué necesidad o problema motiva el cambio?
+      label: Objetivo
+      description: ¿Qué resultado observable quieres conseguir?
       placeholder: Como entrenador necesito...
     validations:
       required: true
   - type: textarea
-    id: outcome
+    id: context
     attributes:
-      label: Resultado esperado
-      description: Describe el comportamiento observable al terminar.
-      placeholder: Al guardar una sesión, el atleta puede...
+      label: Contexto / problema
+      description: ¿Qué necesidad o problema motiva el cambio? ¿Por qué ahora?
     validations:
       required: true
-  - type: textarea
-    id: scope
-    attributes:
-      label: Alcance
-      description: Qué incluye esta spec (pantallas, datos, endpoints, workflows).
-      placeholder: |
-        - Nueva tabla ...
-        - Formulario ...
-    validations:
-      required: true
-  - type: textarea
-    id: out_of_scope
-    attributes:
-      label: Fuera de alcance
-      description: Qué NO se va a hacer en esta iteración.
-    validations:
-      required: false
   - type: textarea
     id: acceptance
     attributes:
@@ -53,17 +35,27 @@ body:
     validations:
       required: true
   - type: textarea
+    id: constraints
+    attributes:
+      label: Restricciones
+      description: Compatibilidad, datos existentes, rendimiento, seguridad, dependencias.
+      placeholder: |
+        - No romper ...
+        - Mantener ...
+    validations:
+      required: true
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Fuera de alcance
+      description: Qué NO se va a hacer en esta iteración.
+    validations:
+      required: false
+  - type: textarea
     id: technical
     attributes:
       label: Notas técnicas / diseño
       description: Esquema, migraciones, componentes, riesgos técnicos.
-    validations:
-      required: false
-  - type: textarea
-    id: risks
-    attributes:
-      label: Riesgos y dependencias
-      description: Dependencias, impacto en datos existentes, alternativas.
     validations:
       required: false
   - type: dropdown

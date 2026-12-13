@@ -21,75 +21,136 @@ Aplicación web progresiva (PWA) para la planificación, registro y análisis de
 
 Tablas principales: `athletes`, `sessions`, `implements`, `exercises`, `throw_blocks`, `strength_blocks`, `athlete_maxes`, `readiness_logs` y `niggle_reports`. El esquema vive en `src/db/schema.ts`; las migraciones generadas en `drizzle/` se commitean siempre.
 
-## Flujo de Trabajo: SDD (Spec-Driven Development)
+## Fuente de Verdad: OpenSpec
 
-Este repositorio trabaja con SDD: **toda funcionalidad nace de una issue de GitHub y se aprueba como spec antes de implementarse**.
+Este repositorio usa **OpenSpec** como fuente de verdad de las especificaciones:
 
-> **Bootstrap:** la versión inicial (app + infraestructura SDD/gitflow/CI) se
-> integró como commit fundacional con la issue #1 como origen. A partir de
-> `v0.1.0`, todo cambio sigue el flujo completo sin excepciones.
+- `openspec/specs/` describe el comportamiento actual del sistema.
+- `openspec/changes/<change>/` contiene un cambio planificado: `proposal.md`, `specs/`, `design.md` y `tasks.md`.
+- `openspec/changes/archive/` guarda los cambios cerrados.
+- `openspec/config.yaml` define el esquema (`spec-driven`), el idioma y las reglas del proyecto.
 
-### 1. Crear la issue de especificación
+Las skills generadas por OpenSpec están en `.agents/skills/openspec-*`. La skill orquestadora propia es `.agents/skills/openspec-github-workflow/SKILL.md`.
 
-- Usa la plantilla **"Especificación (SDD)"** al abrir la issue. Añade la etiqueta `spec` (la plantilla ya la incluye).
-- La issue debe cubrir: contexto/problema, resultado esperado, alcance, fuera de alcance, criterios de aceptación, notas técnicas, riesgos y área afectada.
-- El workflow `Spec intake` valida las secciones y aplica `spec:ready` o `spec:invalid`. Una issue sin `spec:ready` no debe implementarse.
-
-### 2. Convertir la issue en spec
+Comandos base:
 
 ```bash
-npm run spec:new -- <numero-de-issue>
+npx @fission-ai/openspec@2.4.1 list
+npx @fission-ai/openspec@2.4.1 new change <change>
+npx @fission-ai/openspec@2.4.1 instructions proposal --change <change>
+npx @fission-ai/openspec@2.4.1 status --change <change> --json
+npx @fission-ai/openspec@2.4.1 validate --all --strict
+npx @fission-ai/openspec@2.4.1 archive <change> --yes
 ```
 
-El script:
+## Regla de Oro
 
-1. Lee la issue con `gh`.
-2. Valida las secciones obligatorias.
-3. Crea `specs/<issue>-<slug>.md` con metadatos y enlace a la issue.
-4. Crea la rama `spec/<issue>-<slug>` desde `develop`.
-5. Hace commit, push y abre una PR a `develop` (o actualiza la existente).
+**No se modifica código de producción sin un change aprobado en `openspec/changes/<change>/` con `proposal.md`, `specs/`, `design.md` y `tasks.md`.**
 
-La PR de spec debe revisarse y mergearse **antes** de implementar. El workflow `Spec check` valida el formato.
+Se considera código de producción: `src/**`, `drizzle/**`, `public/**`, `package.json`, `next.config.ts`, `tsconfig.json`, `drizzle.config.ts` y `eslint.config.mjs`. Los cambios solo de documentación, `openspec/**`, `.github/**` o `scripts/**` no requieren change, salvo que cambien comportamiento observable.
 
-### 3. Implementar
+Si el alcance cambia durante la implementación, actualiza la spec y el `design.md` antes de seguir. No implementes en silencio algo distinto de lo aprobado.
+
+## Ciclo SDD
+
+Toda funcionalidad o bug complejo sigue este ciclo:
+
+```text
+Issue -> Propuesta/Specs -> Design -> Tasks -> Implementación con subagentes -> Revisión -> PR -> Merge
+```
+
+### 1. Intake desde la issue
+
+1. Abre una issue con la plantilla **Especificación (SDD)** (`feature_spec.yml`). Añade `spec` y `agent:plan`.
+2. Lee la issue con `gh`:
+
+   ```bash
+   gh issue view <num> --json number,title,body,labels,author,url,state
+   ```
+
+3. Crea la rama desde `develop`:
+
+   ```bash
+   git fetch origin --prune
+   git switch -c feature/issue-<num>-<slug> origin/develop
+   ```
+
+4. Crea el change con OpenSpec:
+
+   ```bash
+   npx @fission-ai/openspec@2.4.1 new change issue-<num>-<slug>
+   npx @fission-ai/openspec@2.4.1 instructions proposal --change issue-<num>-<slug>
+   # escribe proposal.md, specs/ y design.md; NO escribas tasks.md todavía
+   npx @fission-ai/openspec@2.4.1 validate issue-<num>-<slug> --strict
+   ```
+
+5. Haz commit, push y comenta el resumen en la issue:
+
+   ```bash
+   git push -u origin feature/issue-<num>-<slug>
+   gh issue comment <num> --body "Propuesta lista en openspec/changes/issue-<num>-<slug>. Responde /approve para aprobar."
+   gh issue edit <num> --add-label status:awaiting-approval
+   ```
+
+6. **No implementes código en esta fase.** La fase 1 solo produce planificación.
+
+### 2. Aprobación y desglose de tareas
+
+La aprobación es explícita: un `OWNER`, `MEMBER` o `COLLABORATOR` comenta `/approve` o aplica `status:approved`. Una issue en `status:awaiting-approval` no autoriza implementación.
+
+Tras la aprobación:
 
 ```bash
-npm run git:feature -- nombre-corto
-# crea feature/nombre-corto desde develop y hace fetch previo
+npx @fission-ai/openspec@2.4.1 instructions tasks --change issue-<num>-<slug>
+# escribe tasks.md con tareas atómicas - [ ] 1.1 ...
+npx @fission-ai/openspec@2.4.1 validate issue-<num>-<slug> --strict
+gh issue edit <num> --add-label status:in-progress --remove-label status:awaiting-approval
 ```
 
-- Commits pequeños con Conventional Commits.
-- La PR debe ir a `develop` e incluir `Spec: #<numero>` en el cuerpo (el workflow `Gitflow` lo exige para ramas `feature/*`).
-- No se mergea sin CI en verde (`CI / Quality checks`).
+Publica el checklist en la issue con `gh issue comment` y mantén el progreso sincronizado.
 
-### 4. Release
+### 3. Implementación delegada
+
+- Agrupa las tareas por bloques independientes.
+- Para cada bloque, lanza un **subagente limpio** con solo `design.md`, el bloque actual y las reglas de `openspec/config.yaml`. No le pases toda la conversación.
+- El subagente implementa solo ese bloque y ejecuta `./scripts/post-edit-hook.sh`.
+- Después, lanza un **subagente revisor** con el diff y `specs/` para contrastar los criterios de aceptación.
+- Si el revisor encuentra problemas, corrige y repite. Si no, marca la tarea como `[x]` en `tasks.md` y haz commit.
+
+En OpenCode interactivo usa el tool `subagent`; en headless usa `opencode run` con un prompt acotado. El agente principal integra y valida, no delega la responsabilidad final.
+
+### 4. Cierre
 
 ```bash
-npm run git:release -- 0.2.0
-# crea release/0.2.0 desde develop, sube versión y abre PR a main
+npm run check
+npx @fission-ai/openspec@2.4.1 validate --all --strict
+npx @fission-ai/openspec@2.4.1 archive issue-<num>-<slug> --yes
+git add -A
+git commit -m "docs(spec): archive issue-<num>-<slug>"
+git push
+gh pr create --base develop --head feature/issue-<num>-<slug> --fill
 ```
 
-- La release se mergea a `main` con merge commit.
-- El workflow `Release` crea la etiqueta `vX.Y.Z` y la GitHub Release.
-- Después, `main` se back-mergea a `develop` (PR `main` → `develop`) para no perder el commit de release.
+La PR debe incluir `Closes #<num>` y enlazar el change. Espera CI en verde, mergea con merge commit y comenta el resumen final en la issue. No borres `develop`.
 
-### 5. Hotfix
+## Hook Post-Edición
+
+El plugin `.opencode/plugins/post-edit/index.ts` ejecuta `./scripts/post-edit-hook.sh` tras cada `edit`/`write` mediante la API V2 `ctx.tool.hook("execute.after")`. Si trabajas fuera de OpenCode o el plugin no está cargado, ejecútalo manualmente:
 
 ```bash
-npm run git:hotfix -- descripcion
+./scripts/post-edit-hook.sh
 ```
 
-Sale de `main`, se mergea a `main` y se back-mergea a `develop`. Requiere issue de bug (`bug`) y PR con CI verde.
+El hook ejecuta ESLint sobre los archivos cambiados y `tsc --noEmit`. No ejecuta `next build` para mantenerlo rápido. **No marques una tarea como completada si el hook falla.**
 
 ## Gitflow
 
 | Rama | Sale de | Se mergea en | Uso |
 | --- | --- | --- | --- |
 | `main` | — | — | Producción. Solo releases y hotfixes, siempre vía PR. |
-| `develop` | `main` | — | Integración. Base de features, fixes y specs. |
-| `feature/<slug>` | `develop` | `develop` | Nuevas funcionalidades. Requiere spec. |
-| `fix/<slug>` | `develop` | `develop` | Correcciones no urgentes. |
-| `spec/<issue>-<slug>` | `develop` | `develop` | Documento de especificación. |
+| `develop` | `main` | — | Integración. Base de features, fixes y cambios OpenSpec. |
+| `feature/issue-<n>-<slug>` | `develop` | `develop` | Nuevas funcionalidades y cambios planificados. Requiere change aprobado. |
+| `fix/issue-<n>-<slug>` | `develop` | `develop` | Correcciones no urgentes. |
 | `release/<version>` | `develop` | `main` | Preparación de release, estabilización y bump de versión. |
 | `hotfix/<slug>` | `main` | `main` y `develop` | Corrección urgente en producción. |
 
@@ -100,13 +161,13 @@ Reglas:
 - Borra la rama tras el merge (el repo tiene `delete_branch_on_merge` activado).
 - **Nunca abras una PR `develop` → `main`.** La promoción se hace desde `release/*`; si usas `develop` como head, GitHub borraría `develop` al mergear.
 - Los PR `main` → `develop` son back-merges de release.
-- El workflow `Gitflow` valida rama y base de cada PR.
+- El workflow `Gitflow` valida rama, base y referencia a spec.
 
 ## Commits y Pull Requests
 
 Formato Conventional Commits:
 
-```
+```text
 feat(scope): descripción
 fix(scope): descripción
 docs(scope): descripción
@@ -115,10 +176,11 @@ test(scope): descripción
 chore(scope): descripción
 ```
 
-- Referencia la issue/spec en el cuerpo: `Spec: #12` o `Closes #12`.
-- PRs de feature: enlace a la spec, resumen, evidencia de pruebas y checklist.
+- Referencia la issue en el cuerpo: `Closes #12` o `Refs #12`.
+- Enlaza el change de OpenSpec en la PR: `Spec: openspec/changes/issue-12-...`.
 - Usa la plantilla `.github/pull_request_template.md`.
 - No incluyas `.env`, `data/*.db`, `.next`, `node_modules` ni artefactos de build.
+- Las PR de `feature/*` deben incluir una referencia `Spec: #<num>` (lo exige `gitflow.yml`).
 
 ## Automatización del Entorno
 
@@ -131,11 +193,13 @@ chore(scope): descripción
 | `npm run check` | Lint + typecheck + build. |
 | `npm run typecheck` | TypeScript estricto sin emitir. |
 | `npm run lint` | ESLint. |
+| `npm run openspec:validate` | `openspec validate --all --strict` con la versión fijada. |
+| `npm run spec:gate` | Gate local código → change de OpenSpec. |
+| `npm run post-edit` | Ejecuta el hook post-edición. |
 | `npm run db:generate` | Genera migración desde el esquema. |
 | `npm run db:migrate` | Aplica migraciones. |
 | `npm run db:seed` | Carga catálogos base. |
 | `npm run db:studio` | Drizzle Studio. |
-| `npm run spec:new -- <n>` | Convierte una issue en spec + rama + PR. |
 | `npm run git:feature -- <slug>` | Crea `feature/<slug>` desde `develop`. |
 | `npm run git:fix -- <slug>` | Crea `fix/<slug>` desde `develop`. |
 | `npm run git:release -- <version>` | Crea `release/<version>` desde `develop` y hace el bump de versión. |
@@ -146,21 +210,32 @@ chore(scope): descripción
 | Workflow | Disparador | Función |
 | --- | --- | --- |
 | `CI` | PR a `develop`/`main`, push a `develop`/`main` | Lint, typecheck, migraciones, seed y build. |
+| `OpenSpec` | PR/push a `develop`/`main` | Valida OpenSpec, bloquea código sin change, ejecuta el hook y comenta en la PR. |
 | `Gitflow` | PR abierta/editada | Valida nombre de rama, base y referencia a spec. |
-| `Spec intake` | Issue con etiqueta `spec` | Valida secciones y aplica `spec:ready`/`spec:invalid`. |
-| `Spec check` | PR que toca `specs/**` | Valida frontmatter, enlace a issue y secciones. |
+| `Agent dispatch` | Labels `agent:plan`/`agent:implement`, `/agent`, `/approve`, `workflow_dispatch` | Ejecuta OpenCode headless y responde en la issue. |
 | `Release` | Push a `main` | Crea tag `vX.Y.Z` y GitHub Release si no existe. |
 
 ### GitHub CLI
 
 ```bash
 gh auth status
-gh issue list --label spec
+gh issue list --label agent:plan
+gh issue view <num>
+gh issue comment <num> --body "..."
+gh issue edit <num> --add-label status:in-progress
 gh pr checks
-gh pr merge --merge --delete-branch
+gh pr merge --merge
 ```
 
 Todas las automatizaciones locales asumen `gh` autenticado y el remoto `origin` configurado por SSH.
+
+### Limitación conocida
+
+Los commits y PR creados por un workflow con `GITHUB_TOKEN` no disparan otros workflows (GitHub suprime los eventos recursivos). Si el agente abre una PR y CI no arranca, relanza el workflow manualmente:
+
+```bash
+gh workflow run ci.yml --ref feature/issue-<num>-<slug>
+```
 
 ## Reglas de Desarrollo
 
@@ -171,12 +246,16 @@ Todas las automatizaciones locales asumen `gh` autenticado y el remoto `origin` 
 5. Acceso a base de datos solo en servidor (Server Components/Actions). No importes `better-sqlite3` en componentes cliente.
 6. Mantén el diseño mobile-first y el tema oscuro.
 7. Actualiza la spec si cambia el alcance aprobado; no la implementes en silencio.
+8. Ejecuta `./scripts/post-edit-hook.sh` antes de marcar una tarea como completada.
 
 ## Definition of Done
 
-- Issue con `spec:ready` y spec mergeada en `develop`.
-- Implementación en rama `feature/*` (o `fix/*`) con PR a `develop`.
-- `Spec: #N` en la PR y CI en verde.
+- Issue con un change de OpenSpec aprobado (`status:approved` o `/approve`).
+- `proposal.md`, `specs/`, `design.md` y `tasks.md` completos y validados.
+- Implementación en `feature/issue-<n>-<slug>` (o `fix/...`) con PR a `develop`.
+- `Closes #N` y referencia `Spec:` en la PR; CI y OpenSpec en verde.
+- `./scripts/post-edit-hook.sh` pasa.
+- Change archivado en `openspec/changes/archive/` y specs actualizadas.
 - Migraciones incluidas si cambia el esquema.
 - Sin secretos ni bases de datos en el diff.
 - Documentación/README actualizados si cambia el uso.
