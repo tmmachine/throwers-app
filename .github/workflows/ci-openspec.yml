@@ -39,7 +39,10 @@ jobs:
       - name: Validate OpenSpec
         run: npx --yes @fission-ai/openspec@2.4.1 validate --all --strict
 
+      # Solo en PR: en un push a main el diff incluye cambios ya validados en
+      # develop y el gate daría falsos negativos.
       - name: Code-to-spec gate
+        if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
