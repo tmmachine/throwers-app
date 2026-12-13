@@ -150,7 +150,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GH_TOKEN: ${{ secrets.AGENT_PAT != '' && secrets.AGENT_PAT || github.token }}
-          OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'google/gemini-pro-latest' }}
+          OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'google/gemini-flash-lite-latest' }}
           ISSUE_NUMBER: ${{ steps.issue.outputs.number }}
           PHASE: ${{ steps.phase.outputs.phase }}
         run: |
