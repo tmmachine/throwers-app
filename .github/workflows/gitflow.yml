@@ -38,7 +38,9 @@ jobs:
             const rule = rules.find((item) => item.match.test(head));
 
             if (head === "develop" && base === "main") {
-              core.info("Promoción de release: develop → main.");
+              core.setFailed(
+                "No abras PR develop → main: usa una rama release/*. Con delete_branch_on_merge activo, develop se borraría al mergear."
+              );
               return;
             }
             if (head === "main" && base === "develop") {
