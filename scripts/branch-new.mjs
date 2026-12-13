@@ -4,7 +4,7 @@ const TYPES = {
   feature: { base: "develop", prefix: "feature" },
   fix: { base: "develop", prefix: "fix" },
   hotfix: { base: "main", prefix: "hotfix" },
-  release: { base: "main", prefix: "release" },
+  release: { base: "develop", prefix: "release" },
 };
 
 function fail(message) {
