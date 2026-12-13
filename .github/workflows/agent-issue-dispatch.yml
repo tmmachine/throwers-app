@@ -132,9 +132,8 @@ jobs:
 
       - name: Install OpenCode
         run: |
-          # El instalador oficial sirve la línea V1; el flujo usa la API V2
-          # (ctx.tool.hook). Fijamos la versión para que CI sea reproducible.
           npm install -g @opencode/cli@2.5.1
+          node $(npm root -g)/@opencode/ai/bin/opencode.js --version || true
           opencode --version
 
       - name: Configure git
