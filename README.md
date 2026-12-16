@@ -26,6 +26,28 @@ La base de datos se crea en `data/throwers.db` (ignorada por git). Para usar otr
 ruta, define `DATABASE_PATH` con una ruta absoluta o relativa al proyecto (ver
 `.env.example`).
 
+## Solución de problemas
+
+A continuación se documentan los errores más comunes del flujo OpenSpec y GitHub Actions, junto con sus soluciones:
+
+### 1. `openspec validate` falla con errores de estructura o delta specs
+- **Causa:** Algún artefacto en `openspec/changes/<change>/` (`proposal.md`, `specs/`, `design.md`, `tasks.md`) no cumple con el esquema estricto o las referencias cruzadas.
+- **Solución:** Ejecuta `npx @fission-ai/openspec@2.4.1 validate <change> --strict` para ver el detalle exacto de la validación y corrige los campos o apartados indicados en los archivos markdown del change.
+
+### 2. El hook post-edición (`./scripts/post-edit-hook.sh` / `npm run post-edit`) falla
+- **Causa:** Hay errores de ESLint en los archivos modificados o problemas de tipos detectados por TypeScript (`tsc --noEmit`).
+- **Solución:** Revisa la salida del comando, corrige los errores de lint o tipado en el código fuente y vuelve a ejecutar `./scripts/post-edit-hook.sh`. No marques ninguna tarea como completada si este hook falla.
+
+### 3. El comando `gh` falla por falta de permisos o de autenticación
+- **Causa:** El CLI de GitHub (`gh`) no está autenticado o el token actual no tiene los permisos requeridos (`contents: write`, `issues: write`, `pull-requests: write`).
+- **Solución:** Comprueba el estado con `gh auth status` y autentícate de nuevo ejecutando `gh auth login` o configurando un Personal Access Token (PAT) con los permisos correspondientes.
+
+### 4. Una Pull Request creada por el agente no dispara los workflows de CI (GitHub Actions)
+- **Causa:** Por seguridad, GitHub suprime la ejecución recursiva de workflows cuando se crean commits o PRs utilizando el `GITHUB_TOKEN` por defecto.
+- **Solución:** 
+  - **Recomendada:** Configura un secret `AGENT_PAT` (fine-grained con permisos de contenido, issues y PRs) para que las automatizaciones usen dicho token.
+  - **Sin PAT:** Relanza manualmente los checks con `gh workflow run ci.yml --ref <rama>` y `gh workflow run ci-openspec.yml --ref <rama>`, o cierra y reabre la PR (`gh pr close <pr> && gh pr reopen <pr>`) para disparar el flujo de validación.
+
 ## Scripts
 
 | Script | Descripción |
