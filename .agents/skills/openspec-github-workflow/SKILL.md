@@ -136,7 +136,7 @@ Para cada bloque independiente de `tasks.md`:
    ./scripts/post-edit-hook.sh
    ```
 
-2. Archiva el change (mueve a `archive/` y actualiza `openspec/specs/`):
+2. Antes de archivar, comprueba que todas las tareas implementadas están marcadas como `[x]` en `tasks.md`. Después archiva el change (mueve a `archive/` y actualiza `openspec/specs/`):
 
    ```bash
    npx @fission-ai/openspec@2.4.1 archive issue-<num>-<slug> --yes
@@ -156,7 +156,7 @@ Para cada bloque independiente de `tasks.md`:
 
 4. Comprueba los checks (`CI`, `OpenSpec` y `Gitflow`). Si la PR se abrió con `AGENT_PAT`, espera a que terminen en verde y mergea con merge commit (`gh pr merge <pr> --merge`). Si se abrió con `GITHUB_TOKEN` (sin PAT), los checks no arrancan solos: no esperes ni mergees; comenta el enlace de la PR en la issue para que un maintainer relance `ci.yml`/`ci-openspec.yml`, revise y mergee.
 
-5. Comenta el resumen final en la issue y verifica que quedó cerrada por `Closes #<num>`. No borres `develop`.
+5. Comenta el resumen final en la issue. Como la PR apunta a `develop` (no a la rama por defecto `main`), GitHub puede no cerrar la issue automáticamente con `Closes #<num>`: comprueba su estado y, si sigue abierta, ciérrala con `gh issue close <num> --reason completed` y actualiza las etiquetas (`status:done`, sin `status:in-progress`). No borres `develop`.
 
 ## Protocolo de aprobación
 

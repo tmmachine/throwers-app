@@ -131,7 +131,7 @@ git push
 gh pr create --base develop --head feature/issue-<num>-<slug> --fill
 ```
 
-La PR debe incluir `Closes #<num>` y enlazar el change. Espera CI en verde, mergea con merge commit y comenta el resumen final en la issue. No borres `develop`.
+La PR debe incluir `Closes #<num>` y enlazar el change. Espera CI en verde, mergea con merge commit y comenta el resumen final en la issue. Como la PR apunta a `develop` (no a la rama por defecto `main`), comprueba si la issue se cerró automáticamente; si sigue abierta, ciérrala con `gh issue close <num> --reason completed` y añade `status:done`. No borres `develop`.
 
 ## Hook Post-Edición
 
