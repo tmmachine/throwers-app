@@ -33,7 +33,7 @@ jobs:
     if: |
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'issues' &&
-        (github.event.label.name == 'agent:plan' || github.event.label.name == 'agent:implement') &&
+        (github.event.label.name == 'agent:plan' || github.event.label.name == 'agent:implement' || github.event.label.name == 'status:approved') &&
         github.event.sender.type != 'Bot') ||
       (github.event_name == 'issue_comment' &&
         (startsWith(github.event.comment.body, '/agent') || startsWith(github.event.comment.body, '/approve')) &&
@@ -79,6 +79,7 @@ jobs:
             case "$LABEL" in
               agent:plan) phase=plan ;;
               agent:implement) phase=implement ;;
+              status:approved) phase=approve ;;
               *) phase=plan ;;
             esac
           else
@@ -118,6 +119,21 @@ jobs:
           # agente requerirán relanzar los checks a mano.
           token: ${{ secrets.AGENT_PAT != '' && secrets.AGENT_PAT || github.token }}
 
+      - name: Checkout existing issue branch
+        if: steps.phase.outputs.phase != 'plan'
+        env:
+          ISSUE_NUMBER: ${{ steps.issue.outputs.number }}
+        run: |
+          branch=$(git ls-remote --heads origin "feature/issue-${ISSUE_NUMBER}-*" "fix/issue-${ISSUE_NUMBER}-*" \
+            | awk '{print $2}' | sed 's#^refs/heads/##' | head -1)
+          if [ -n "$branch" ]; then
+            git fetch origin "$branch"
+            git switch -c "$branch" --track "origin/$branch"
+            echo "Rama de trabajo: $branch"
+          else
+            echo "::warning::No hay rama feature/fix para la issue #${ISSUE_NUMBER}; el agente la creará desde develop."
+          fi
+
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
@@ -150,9 +166,22 @@ jobs:
           GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GH_TOKEN: ${{ secrets.AGENT_PAT != '' && secrets.AGENT_PAT || github.token }}
           OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'google/gemini-flash-lite-latest' }}
+          HAS_AGENT_PAT: ${{ secrets.AGENT_PAT != '' && 'true' || 'false' }}
           ISSUE_NUMBER: ${{ steps.issue.outputs.number }}
           PHASE: ${{ steps.phase.outputs.phase }}
         run: |
+          case "$PHASE" in
+            plan)
+              phase_instructions="Tu unica fase es plan (Fase 1 de la skill). Publica el change SIN tasks.md, anade la etiqueta status:awaiting-approval y DETENTE de inmediato. Esta prohibido: ejecutar /approve o simular una aprobacion, anadir status:approved o status:in-progress, generar tasks.md, implementar codigo, archivar el change o abrir una PR."
+              ;;
+            approve)
+              phase_instructions="Tu fase es approve: la aprobacion humana ya fue verificada por el workflow. Ejecuta Fase 2, Fase 3 y Fase 4 de la skill: genera tasks.md, implementa el change, verifica, archiva, abre la PR a develop y comenta el resultado en la issue. Si AGENT_PAT no esta configurado, no esperes checks ni mergees: deja la PR lista para revision."
+              ;;
+            *)
+              phase_instructions="Tu fase es implement: continua desde tasks.md, implementa lo pendiente, verifica, archiva, abre la PR a develop y comenta el resultado en la issue. Si AGENT_PAT no esta configurado, no esperes checks ni mergees: deja la PR lista para revision."
+              ;;
+          esac
+
           prompt_file=$(mktemp)
           cat <<EOF > "$prompt_file"
           Usa la skill openspec-github-workflow.
@@ -161,14 +190,16 @@ jobs:
           Issue: #${ISSUE_NUMBER}
           Fase: ${PHASE}
           Rama base: develop
+          AGENT_PAT configurado: ${HAS_AGENT_PAT}
 
-          Reglas:
+          Regla de fase (obligatoria):
+          ${phase_instructions}
+          Nunca auto-apruebes la propuesta ni ejecutes /approve en nombre de un maintainer.
+
+          Reglas generales:
           - No hagas push a main ni a develop.
           - No commitees secretos, .env ni data/*.db.
-          - Ejecuta ./scripts/post-edit-hook.sh tras cada edición de código.
-          - Si la fase es plan, detente tras publicar la propuesta y la etiqueta status:awaiting-approval.
-          - Si la fase es approve, genera tasks.md y comienza la implementación.
-          - Si la fase es implement, continúa desde tasks.md y abre la PR al terminar.
+          - Ejecuta ./scripts/post-edit-hook.sh tras cada edicion de codigo.
           - Comenta el resultado en la issue con gh issue comment.
           EOF
 
@@ -182,6 +213,22 @@ jobs:
           status=${PIPESTATUS[0]}
           echo "status=$status" >> "$GITHUB_OUTPUT"
           exit 0
+
+      - name: Verify phase plan boundary
+        if: steps.phase.outputs.phase == 'plan' && steps.agent.outputs.status == '0'
+        env:
+          GH_TOKEN: ${{ secrets.AGENT_PAT != '' && secrets.AGENT_PAT || github.token }}
+          ISSUE_NUMBER: ${{ steps.issue.outputs.number }}
+        run: |
+          labels=$(gh issue view "$ISSUE_NUMBER" --json labels --jq '[.labels[].name] | join(",")')
+          if echo ",$labels," | grep -Eq ',status:(approved|in-progress),'; then
+            echo "::error::La fase plan no puede aprobar ni pasar a in-progress (etiquetas: $labels)."
+            exit 1
+          fi
+          if git diff --name-only origin/develop...HEAD | grep -Eq '(^|/)tasks\.md$|^openspec/changes/archive/'; then
+            echo "::error::La fase plan no debe crear tasks.md ni archivar el change."
+            exit 1
+          fi
 
       - name: Comment on issue
         if: always()
