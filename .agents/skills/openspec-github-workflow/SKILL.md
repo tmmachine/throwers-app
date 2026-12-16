@@ -154,12 +154,7 @@ Para cada bloque independiente de `tasks.md`:
      --label feature
    ```
 
-4. Espera `CI`, `OpenSpec` y `Gitflow` en verde. Corrige lo que falle. Mergea con merge commit:
-
-   ```bash
-   gh pr checks --watch
-   gh pr merge <pr> --merge
-   ```
+4. Comprueba los checks (`CI`, `OpenSpec` y `Gitflow`). Si la PR se abrió con `AGENT_PAT`, espera a que terminen en verde y mergea con merge commit (`gh pr merge <pr> --merge`). Si se abrió con `GITHUB_TOKEN` (sin PAT), los checks no arrancan solos: no esperes ni mergees; comenta el enlace de la PR en la issue para que un maintainer relance `ci.yml`/`ci-openspec.yml`, revise y mergee.
 
 5. Comenta el resumen final en la issue y verifica que quedó cerrada por `Closes #<num>`. No borres `develop`.
 
