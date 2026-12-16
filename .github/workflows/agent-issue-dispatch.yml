@@ -133,7 +133,6 @@ jobs:
       - name: Install OpenCode
         run: |
           npm install -g @opencode/cli@2.5.1
-          node $(npm root -g)/@opencode/ai/bin/opencode.js --version || true
           opencode --version
 
       - name: Configure git
@@ -173,12 +172,14 @@ jobs:
           - Comenta el resultado en la issue con gh issue comment.
           EOF
 
+          prompt=$(cat "$prompt_file")
+          rm -f "$prompt_file"
+
           set +e
-          # Usamos opencode mini con --command o el archivo temporal
-          opencode mini --standalone --auto --model "$OPENCODE_MODEL" --file "$prompt_file" 2>&1 \
+          # Pasamos el prompt como argumento posicional a opencode run (V2)
+          opencode run --standalone --auto --model "$OPENCODE_MODEL" "$prompt" 2>&1 \
             | tee /tmp/opencode-agent.log
           status=${PIPESTATUS[0]}
-          rm -f "$prompt_file"
           echo "status=$status" >> "$GITHUB_OUTPUT"
           exit 0
 
