@@ -12,7 +12,7 @@ Nota de alcance: la aplicación actual es una web SSR responsive con tema oscuro
 - Seleccionar una única plataforma recomendada: **Oracle Cloud Always Free** (VM Ampere A1 con Ubuntu 24.04, Docker Compose y Caddy; fallback E2.1.Micro si no hay capacidad A1) y descartar el resto con motivos.
 - Definir la arquitectura: imagen Docker versionada en GHCR, `docker compose` con la app Next.js 16 (Node 24), un servicio one-shot de migraciones/seed y Caddy como reverse proxy con TLS; volumen persistente para `/app/data`.
 - Definir el arranque y la actualización: migraciones Drizzle y seed idempotente antes de exponer tráfico, variables de entorno, backup previo a cada despliegue y rollback por etiqueta de imagen.
-- Definir el modelo de acceso: HTTPS público con Caddy y Let's Encrypt, autenticación de aplicación (#48) como control principal y HTTP Basic Auth provisional en Caddy hasta que #48 esté disponible; firewall mínimo y secretos fuera del repositorio.
+- Definir el modelo de acceso: HTTPS público con Caddy y Let's Encrypt sobre un subdominio del dominio existente gestionado en Cloudflare apuntando a la VM, autenticación de aplicación (#48) como control principal y HTTP Basic Auth provisional en Caddy hasta que #48 esté disponible; firewall mínimo y secretos fuera del repositorio.
 - Definir backups automáticos diarios con la API de backup online de SQLite, copia fuera de la VM en Oracle Cloud Object Storage (Always Free), retención de 7 diarios + 4 semanales y verificación/restauración documentada.
 - Documentar el checklist de despliegue y rollback e identificar el siguiente change/issue ([#54](https://github.com/tmmachine/throwers-app/issues/54)) para implementar la infraestructura.
 

@@ -81,7 +81,7 @@ Cada backup SHALL verificarse restaurándolo en una ubicación temporal y compro
 - **THEN** se descarga un backup desde Object Storage, se restaura en un entorno o directorio de prueba y se documenta el resultado y el tiempo de recuperación
 
 ### Requirement: Acceso HTTPS y protección de datos de atletas
-El servicio SHALL exponerse solo por HTTPS con certificado válido emitido automáticamente y SHALL exigir autenticación de aplicación; mientras #48 no esté disponible, Caddy SHALL aplicar HTTP Basic Auth a todas las rutas. El firewall solo abrirá 80/443 y SSH restringido por clave/IP, sin exponer SQLite ni puertos internos.
+El servicio SHALL exponerse solo por HTTPS con certificado válido emitido automáticamente en un subdominio del dominio de producción gestionado en Cloudflare y SHALL exigir autenticación de aplicación; mientras #48 no esté disponible, Caddy SHALL aplicar HTTP Basic Auth a todas las rutas. El firewall solo abrirá 80/443 y SSH restringido por clave/IP, sin exponer SQLite ni puertos internos.
 
 #### Scenario: Acceso sin credenciales
 - **WHEN** un cliente intenta acceder sin credenciales
