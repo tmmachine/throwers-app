@@ -7,6 +7,16 @@ description: Orquesta el ciclo SDD completo desde una issue de GitHub con OpenSp
 
 Esta skill conecta una issue de GitHub con un change de OpenSpec y el ciclo de implementación. No sustituye a las skills `openspec-propose`, `openspec-apply-change` ni `openspec-archive-change`: las usa como referencia para escribir y cerrar artefactos.
 
+## Regla de fase
+
+El prompt de cada ejecución fija una única fase (`plan`, `approve` o `implement`). Cumple solo la que corresponda y detente al terminarla:
+
+- `plan`: ejecuta únicamente la Fase 1. No generes `tasks.md`, no implementes, no archives, no abras PR y no simules aprobación: nunca ejecutes `/approve`, ni añadas `status:approved` o `status:in-progress` por tu cuenta. Termina justo después de añadir `status:awaiting-approval`.
+- `approve`: el workflow ya verificó una aprobación humana; ejecuta Fase 2, Fase 3 y Fase 4.
+- `implement`: retoma desde `tasks.md` y completa Fases 3 y 4 según lo pendiente.
+
+Nunca auto-apruebes una propuesta ni pases a la Fase 2, 3 o 4 si la fase indicada es `plan`.
+
 ## Reglas de entrada
 
 - Trabaja siempre desde `develop` y en una rama `feature/issue-<num>-<slug>` (o `fix/issue-<num>-<slug>` si es un bug).
@@ -63,7 +73,7 @@ Esta skill conecta una issue de GitHub con un change de OpenSpec y el ciclo de i
 
 ## Fase 2 — Aprobación y tasks
 
-Solo continúa si un `OWNER`, `MEMBER` o `COLLABORATOR` comentó `/approve` o aplicó `status:approved`. Si la aprobación no es verificable, pide confirmación.
+Solo continúa si el prompt indica fase `approve`/`implement` o si un `OWNER`, `MEMBER` o `COLLABORATOR` comentó `/approve` o aplicó `status:approved`. Nunca ejecutes `/approve` ni cambies las etiquetas a `status:approved`/`status:in-progress` para autorizarte a ti mismo. Si la aprobación no es verificable, pide confirmación y detente.
 
 1. Genera el desglose:
 

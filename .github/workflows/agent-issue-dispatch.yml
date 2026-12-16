@@ -153,6 +153,18 @@ jobs:
           ISSUE_NUMBER: ${{ steps.issue.outputs.number }}
           PHASE: ${{ steps.phase.outputs.phase }}
         run: |
+          case "$PHASE" in
+            plan)
+              phase_instructions="Tu unica fase es plan (Fase 1 de la skill). Publica el change SIN tasks.md, anade la etiqueta status:awaiting-approval y DETENTE de inmediato. Esta prohibido: ejecutar /approve o simular una aprobacion, anadir status:approved o status:in-progress, generar tasks.md, implementar codigo, archivar el change o abrir una PR."
+              ;;
+            approve)
+              phase_instructions="Tu fase es approve: la aprobacion humana ya fue verificada por el workflow. Ejecuta Fase 2, Fase 3 y Fase 4 de la skill: genera tasks.md, implementa el change, verifica, archiva y abre la PR a develop (o deja la rama lista si gh pr create falla), y comenta el resultado en la issue."
+              ;;
+            *)
+              phase_instructions="Tu fase es implement: continua desde tasks.md, implementa lo pendiente, verifica, archiva y abre la PR a develop (o deja la rama lista si gh pr create falla), y comenta el resultado en la issue."
+              ;;
+          esac
+
           prompt_file=$(mktemp)
           cat <<EOF > "$prompt_file"
           Usa la skill openspec-github-workflow.
@@ -162,13 +174,14 @@ jobs:
           Fase: ${PHASE}
           Rama base: develop
 
-          Reglas:
+          Regla de fase (obligatoria):
+          ${phase_instructions}
+          Nunca auto-apruebes la propuesta ni ejecutes /approve en nombre de un maintainer.
+
+          Reglas generales:
           - No hagas push a main ni a develop.
           - No commitees secretos, .env ni data/*.db.
-          - Ejecuta ./scripts/post-edit-hook.sh tras cada edición de código.
-          - Si la fase es plan, detente tras publicar la propuesta y la etiqueta status:awaiting-approval.
-          - Si la fase es approve, genera tasks.md y comienza la implementación.
-          - Si la fase es implement, continúa desde tasks.md y abre la PR al terminar.
+          - Ejecuta ./scripts/post-edit-hook.sh tras cada edicion de codigo.
           - Comenta el resultado en la issue con gh issue comment.
           EOF
 
@@ -182,6 +195,22 @@ jobs:
           status=${PIPESTATUS[0]}
           echo "status=$status" >> "$GITHUB_OUTPUT"
           exit 0
+
+      - name: Verify phase plan boundary
+        if: steps.phase.outputs.phase == 'plan' && steps.agent.outputs.status == '0'
+        env:
+          GH_TOKEN: ${{ secrets.AGENT_PAT != '' && secrets.AGENT_PAT || github.token }}
+          ISSUE_NUMBER: ${{ steps.issue.outputs.number }}
+        run: |
+          labels=$(gh issue view "$ISSUE_NUMBER" --json labels --jq '[.labels[].name] | join(",")')
+          if echo ",$labels," | grep -Eq ',status:(approved|in-progress),'; then
+            echo "::error::La fase plan no puede aprobar ni pasar a in-progress (etiquetas: $labels)."
+            exit 1
+          fi
+          if git diff --name-only origin/develop...HEAD | grep -Eq '(^|/)tasks\.md$|^openspec/changes/archive/'; then
+            echo "::error::La fase plan no debe crear tasks.md ni archivar el change."
+            exit 1
+          fi
 
       - name: Comment on issue
         if: always()
