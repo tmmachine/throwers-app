@@ -62,10 +62,31 @@ Nunca auto-apruebes una propuesta ni pases a la Fase 2, 3 o 4 si la fase indicad
    git push -u origin feature/issue-<num>-<slug>
    ```
 
-5. Comenta en la issue con un resumen de 5-10 líneas: change, rama, capabilities, riesgos y enlace. Añade la etiqueta de espera:
+5. Publica la propuesta completa en un comentario de la issue, además de dejarla en `proposal.md`, y añade la etiqueta de espera:
+
+   - Encabeza el comentario con un resumen breve (change, rama, capabilities y riesgos) y continúa con el contenido **íntegro** de `proposal.md`. No lo sustituyas por un resumen ni por un enlace al archivo.
+   - Usa `gh issue comment --body-file` para conservar el Markdown sin escapes y un marcador como `<!-- openspec-proposal-full:issue-<num> -->` para localizar el comentario.
+   - Si corriges `proposal.md` durante la fase de planificación, publica de nuevo la versión completa actualizada antes de esperar aprobación.
+   - `specs/` y `design.md` permanecen en la rama; el comentario de la propuesta completa es obligatorio en toda fase `plan`.
 
    ```bash
-   gh issue comment <num> --body "Propuesta lista: openspec/changes/issue-<num>-<slug>. Responde /approve para aprobar."
+   proposal_comment="$(mktemp)"
+   {
+     echo "<!-- openspec-proposal-full:issue-<num> -->"
+     echo "## Propuesta completa (\`proposal.md\`)"
+     echo
+     echo "**Cambio:** \`openspec/changes/issue-<num>-<slug>/proposal.md\`"
+     echo
+     echo "**Rama:** \`feature/issue-<num>-<slug>\`"
+     echo
+     echo "Propuesta lista y validada. Responde \`/approve\` para aprobar."
+     echo
+     echo "---"
+     echo
+     cat "openspec/changes/issue-<num>-<slug>/proposal.md"
+   } > "$proposal_comment"
+   gh issue comment <num> --body-file "$proposal_comment"
+   rm -f "$proposal_comment"
    gh issue edit <num> --add-label status:awaiting-approval
    ```
 

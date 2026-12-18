@@ -84,13 +84,18 @@ Issue -> Propuesta/Specs -> Design -> Tasks -> Implementación con subagentes ->
    npx @fission-ai/openspec@2.4.1 validate issue-<num>-<slug> --strict
    ```
 
-5. Haz commit, push y comenta el resumen en la issue:
+5. Haz commit, push y publica la propuesta en la issue, además de dejarla en `proposal.md`:
 
    ```bash
    git push -u origin feature/issue-<num>-<slug>
-   gh issue comment <num> --body "Propuesta lista en openspec/changes/issue-<num>-<slug>. Responde /approve para aprobar."
+   # Prepara un archivo con un resumen breve (change, rama, capabilities, riesgos),
+   # un marcador <!-- openspec-proposal-full:issue-<num> --> y el contenido
+   # íntegro de openspec/changes/issue-<num>-<slug>/proposal.md, y publícalo:
+   gh issue comment <num> --body-file <archivo-comentario-propuesta>
    gh issue edit <num> --add-label status:awaiting-approval
    ```
+
+   Usa `--body-file` para conservar el Markdown. El comentario MUST incluir `proposal.md` completo (no solo un resumen o un enlace); si corriges `proposal.md` durante la planificación, publica la versión actualizada. `specs/` y `design.md` quedan en la rama.
 
 6. **No implementes código en esta fase.** La fase 1 solo produce planificación.
 
@@ -212,8 +217,21 @@ chore(scope): descripción
 | `CI` | PR a `develop`/`main`, push a `develop`/`main` | Lint, typecheck, migraciones, seed y build. |
 | `OpenSpec` | PR/push a `develop`/`main` | Valida OpenSpec, bloquea código sin change, ejecuta el hook y comenta en la PR. |
 | `Gitflow` | PR abierta/editada | Valida nombre de rama, base y referencia a spec. |
-| `Agent dispatch` | Labels `agent:plan`/`agent:implement`, `/agent`, `/approve`, `workflow_dispatch` | Ejecuta OpenCode headless y responde en la issue. |
+| `Spec Review` | Etiqueta `status:awaiting-approval`, comentario `/review`, `workflow_dispatch` | Ejecuta revisión automática advisory con OpenCode y publica comentarios/etiquetas `review:*`. |
+| `Agent dispatch` | Labels `agent:plan`/`agent:implement`, `/agent`, `/approve` (exigiendo `OWNER`/`MEMBER`/`COLLABORATOR`), `workflow_dispatch` | Ejecuta OpenCode headless y responde en la issue. |
 | `Release` | Push a `main` | Crea tag `vX.Y.Z` y GitHub Release si no existe. |
+
+### Agente revisor automático (`Spec Review`)
+
+`.github/workflows/spec-review.yml` ejecuta una revisión **advisory** de propuestas OpenSpec antes de la aprobación humana. Nunca aprueba, no publica `/approve`, no cambia etiquetas `status:*`, no hace push y no modifica código.
+
+- **Disparadores:** etiqueta `status:awaiting-approval` en una issue abierta, comentario `/review` de `OWNER`, `MEMBER` o `COLLABORATOR` en una issue abierta, o `workflow_dispatch` con número de issue.
+- **Alcance:** exige rama `feature/issue-<n>-*` o `fix/issue-<n>-*` y change activo en `openspec/changes/issue-<n>-*`; ejecuta `openspec validate <change> --strict` antes del modelo. Si falta la rama/change o falla la validación, publica `BLOQUEADA` sin invocar al modelo.
+- **Aislamiento:** el paso de OpenCode no recibe `GITHUB_TOKEN`, `AGENT_PAT` ni secretos de implementación; solo la clave de revisión cuando el modelo la requiere. El comentario y las etiquetas se publican en pasos separados con `contents: read` e `issues: write`. El perfil `.opencode/agents/spec-reviewer.md` es de solo lectura (`read`, `glob`, `grep`); antes de ejecutarlo se restaura `.opencode/`, `.agents/`, `AGENTS.md` y `opencode.json*` desde `origin/develop`.
+- **Configuración:** variable de repositorio `REVIEW_MODEL` (por defecto `openrouter/z-ai/glm-5.3:free`) y secret `REVIEW_API_KEY` (solo si el modelo empieza por `openrouter/`). Alternativa sin clave: `REVIEW_MODEL=opencode/deepseek-v4.1-flash-free`.
+- **Límites gratuitos:** OpenRouter free permite 20 RPM y 50 peticiones/día sin créditos comprados; los modelos gratuitos de OpenCode no publican cuota diaria y pueden rotar.
+- **Veredictos y etiquetas:** `LISTA` → `review:listed`; `CAMBIOS` o `BLOQUEADA` → `review:changes-requested`; fallo, rate limit o salida inválida → comentario `Revisión no disponible` y `review:unavailable`. Las etiquetas `review:*` son informativas y best-effort.
+- **Activación:** los eventos `issues` e `issue_comment` usan el workflow de la rama por defecto (`main`); el revisor se activa cuando el change llega a `main` mediante un release. La revisión automática no sustituye la aprobación humana.
 
 ### GitHub CLI
 
