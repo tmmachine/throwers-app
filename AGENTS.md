@@ -213,7 +213,7 @@ chore(scope): descripción
 | `OpenSpec` | PR/push a `develop`/`main` | Valida OpenSpec, bloquea código sin change, ejecuta el hook y comenta en la PR. |
 | `Gitflow` | PR abierta/editada | Valida nombre de rama, base y referencia a spec. |
 | `Spec Review` | Etiqueta `status:awaiting-approval`, comentario `/review`, `workflow_dispatch` | Ejecuta revisión automática advisory con OpenCode y publica comentarios/etiquetas `review:*`. |
-| `Agent dispatch` | Labels `agent:plan`/`agent:implement`, `/agent`, `/approve`, `workflow_dispatch` | Ejecuta OpenCode headless y responde en la issue. |
+| `Agent dispatch` | Labels `agent:plan`/`agent:implement`, `/agent`, `/approve` (exigiendo `OWNER`/`MEMBER`/`COLLABORATOR`), `workflow_dispatch` | Ejecuta OpenCode headless y responde en la issue. |
 | `Release` | Push a `main` | Crea tag `vX.Y.Z` y GitHub Release si no existe. |
 
 ### Agente revisor automático (`Spec Review`)
