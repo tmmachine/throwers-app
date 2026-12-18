@@ -113,18 +113,18 @@ export default async function AthletePage({
           <StatCard
             label="Lanzamientos"
             value={formatNumber(weekly.attempts)}
-            hint={`${weekly.throwBlocks} bloques`}
+            hint={`${weekly.throwBlocks} bloques completados`}
             accent
           />
           <StatCard
             label="Tonelaje fuerza"
             value={formatKg(weekly.tonnage)}
-            hint={`${weekly.strengthSets} series`}
+            hint={`${weekly.strengthSets} series completadas`}
           />
           <StatCard
             label="Sesiones"
-            value={`${weekly.sessionCount}`}
-            hint="planificadas + completadas"
+            value={`${weekly.completedCount}`}
+            hint={`${weekly.plannedCount} planificadas · ${weekly.sessionCount} totales`}
           />
           <StatCard
             label="Molestias activas"
