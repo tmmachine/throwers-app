@@ -2,27 +2,47 @@
 
 ## Why
 
-La aplicación cuenta con fichas de atleta y resúmenes semanales básicos, pero carece de herramientas visuales e históricas para analizar la progresión de marcas de lanzamientos, el volumen de fuerza y tonelaje, y la relación con el estado físico y las molestias a lo largo del tiempo. Issue #53 introduce vistas analíticas con gráficos basados en Recharts para dar a los atletas y entrenadores visibilidad completa de su evolución temporal.
+La aplicación registra sesiones, bloques de lanzamiento y fuerza, marcas y check-ins, pero solo ofrece el resumen de la semana actual en la ficha del atleta. No existe una vista histórica que permita ver la progresión de las mejores marcas, el tonelaje y 1RM estimado por ejercicio, ni la relación semanal entre carga de entrenamiento y estado físico. `AGENTS.md` menciona Recharts y el análisis como parte del propósito de la aplicación, pero `package.json` no incluye Recharts y no hay rutas de analítica.
+
+La issue [#53](https://github.com/tmmachine/throwers-app/issues/53) pide incorporar esa capacidad como una ruta de análisis por atleta. Debe coordinarse con la semántica corregida del resumen semanal de [#44](https://github.com/tmmachine/throwers-app/issues/44) (rango lunes-domingo cerrado y solo sesiones completadas para carga real), las fechas locales de [#45](https://github.com/tmmachine/throwers-app/issues/45), la autenticación de [#48](https://github.com/tmmachine/throwers-app/issues/48) y el diseño mobile-first en modo oscuro.
 
 ## What Changes
 
-- Se añade una nueva capacidad y ruta web para el análisis histórico por atleta bajo `src/app/athletes/[athleteId]/analytics/`.
-- Se integra la biblioteca `recharts` (compatible con React 19 y Next.js 16) para renderizar gráficos interactivos en componentes cliente.
-- Se implementan consultas de servidor optimizadas en Drizzle/SQLite para extraer series temporales de lanzamientos (`bestMarkM`), fuerza/tonelaje semanal, 1RM estimado y métricas de readiness (`readiness_logs` / `niggle_reports`).
-- Se incluyen filtros por periodo temporal (4, 8, 12 semanas, todo el histórico) y por ejercicio/implemento.
-- Se actualizan la documentación (`README.md`) y la especificación de OpenSpec.
+- Añadir la ruta `/athletes/[athleteId]/analytics` (`src/app/athletes/[athleteId]/analytics/page.tsx`) y un enlace de acceso desde la cabecera de la ficha del atleta, con navegación de vuelta y sin modificar las rutas existentes.
+- Implementar en servidor las consultas y agregaciones acotadas por atleta y periodo sobre SQLite/Drizzle, con un número constante de consultas (sin N+1) y props serializables para los componentes cliente de gráficos.
+- Añadir tres bloques analíticos:
+  - Progresión de lanzamientos: puntos por bloque de lanzamiento de sesiones completadas con `bestMarkM` no nula, filtrables por implemento y técnica, eje en metros, fechas en español y tooltip con intentos, nulos, RPE y notas cuando existan.
+  - Evolución de fuerza: tonelaje semanal de sesiones completadas y 1RM estimado por ejercicio en kg reutilizando `estimateOneRepMax`, filtrable por ejercicio.
+  - Carga semanal y readiness: intentos de lanzamiento, tonelaje, y medias semanales de energía, sueño y agujetas en semanas naturales lunes-domingo, usando solo sesiones completadas para carga, check-ins elegibles según [#44](https://github.com/tmmachine/throwers-app/issues/44) y sin fechas futuras.
+- Añadir filtros en la URL (`period`, `implement`, `technique`, `exercise`) con valores por defecto, validación tolerante y opciones de catálogo; el periodo admite `4`, `8`, `12` semanas o `all`, con `8` por defecto. Los filtros se conservan entre cambios y no mezclan datos de otros atletas.
+- Mostrar estados vacíos claros en español por sección, resúmenes textuales y tablas alternativas accesibles junto a los gráficos.
+- Integrar Recharts en componentes cliente (`"use client"`), usando una versión 3.x estable compatible con React 19, Next.js 16 y TypeScript estricto; ningún componente cliente importa `better-sqlite3` ni código de servidor.
+- Actualizar `README.md` con la nueva ruta, filtros, semántica temporal, dependencia y verificación, y añadir la capability `athlete-analytics` en OpenSpec.
 
 ## Capabilities
 
 ### New Capabilities
-- `athlete-analytics`: Capacidades analíticas históricas y gráficos interactivos por atleta para lanzamientos, fuerza, carga de entrenamiento y estado físico.
+- `athlete-analytics`: análisis histórico por atleta con progresión de lanzamientos, fuerza/1RM estimado, carga semanal, readiness, filtros de periodo y catálogo, estados vacíos, resúmenes tabulares y separación servidor/cliente.
 
 ### Modified Capabilities
-- (Ninguna capability existente requiere modificación de requisitos fundamentales; se introduce una nueva capacidad independiente).
+
+(ninguna)
 
 ## Impact
 
-- **Código:** Nuevos componentes de analítica en `src/components/analytics/`, helpers de consulta de analítica en `src/db/queries.ts` o módulo dedicado, y nueva página en `src/app/athletes/[athleteId]/analytics/page.tsx`.
-- **Dependencias:** Adición de `recharts` en `package.json`.
-- **Base de datos:** Sin cambios en el esquema principal (se aprovechan las tablas existentes `sessions`, `throw_blocks`, `strength_blocks`, `athlete_maxes`, `readiness_logs`, etc.).
-- **Rendimiento / Seguridad:** Consultas agregadas en servidor y componentes cliente limpios sin importar `better-sqlite3` en el cliente.
+- **Archivos previstos:** `package.json` y `package-lock.json` (dependencia `recharts`), `src/app/athletes/[athleteId]/analytics/page.tsx`, `src/app/athletes/[athleteId]/page.tsx` (enlace "Análisis"), `src/components/analytics/*.tsx` (gráficos y contenedores cliente), `src/db/analytics.ts` (consultas y agregaciones de servidor), `src/lib/analytics.ts` (tipos serializables, parseo de filtros y cálculo de periodo), `README.md` y `openspec/changes/issue-53-analisis-historico-recharts/specs/athlete-analytics/spec.md`.
+- **Reutilización:** `src/lib/date.ts` (`todayISO`, `startOfWeekISO`, `endOfWeekISO` de [#44](https://github.com/tmmachine/throwers-app/issues/44)/[#45](https://github.com/tmmachine/throwers-app/issues/45)), `src/lib/metrics.ts` (`estimateOneRepMax`, `formatKg`, `formatMeters`, `formatNumber`), `src/lib/constants.ts` y componentes UI existentes. No se modifica la semántica semanal.
+- **Base de datos:** sin cambios de esquema ni migraciones previstas; se consultan `sessions`, `throw_blocks`, `strength_blocks`, `implements`, `exercises` y `readiness_logs` usando los índices existentes por atleta/fecha y por sesión/ejercicio/implemento. Si la implementación necesitara un índice, se generaría una migración Drizzle versionada.
+- **Seguridad y privacidad:** todas las consultas están acotadas por `athleteId`; los filtros solo aceptan IDs de catálogo y enums validados, nunca IDs de sesiones/bloques; los componentes cliente reciben únicamente series agregadas y etiquetas del atleta seleccionado, sin acceso a SQLite. La ruta queda bajo la protección de [#48](https://github.com/tmmachine/throwers-app/issues/48) al vivir bajo `/athletes/[athleteId]`, sin abrir accesos nuevos.
+- **Rendimiento:** consultas fijas con agregación SQL para totales/medias, acotadas al periodo seleccionado; sin bucles de consultas por semana o ejercicio y sin cargar datos de otros atletas.
+- **Compatibilidad:** React 19, Next.js 16 y TypeScript estricto; Recharts solo en cliente y sin `any` injustificado. No se rompen las rutas existentes ni los flujos de sesiones, marcas, check-in, auth, PWA o CI.
+- **Verificación:** escenario manual reproducible con dos atletas y sesiones completadas, planificadas, canceladas y futuras, más `npm run check`, `npm run openspec:validate` y `./scripts/post-edit-hook.sh`.
+
+## Out of Scope
+
+- Predicciones, IA o recomendaciones automáticas de entrenamiento.
+- Exportación a PDF/CSV ni informes imprimibles.
+- Comparativas entre atletas, rankings o análisis en tiempo real.
+- Rediseño de formularios de registro, cambios de esquema no justificados, PWA/offline ([#52](https://github.com/tmmachine/throwers-app/issues/52)) o cambios de autenticación ([#48](https://github.com/tmmachine/throwers-app/issues/48)).
+- Caché offline de datos analíticos, notificaciones o analítica de uso.
+- Modificar la semántica de fechas locales ([#45](https://github.com/tmmachine/throwers-app/issues/45)) ni la del resumen semanal ([#44](https://github.com/tmmachine/throwers-app/issues/44)); solo se consumen.
