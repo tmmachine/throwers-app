@@ -216,6 +216,18 @@ chore(scope): descripción
 | `Agent dispatch` | Labels `agent:plan`/`agent:implement`, `/agent`, `/approve`, `workflow_dispatch` | Ejecuta OpenCode headless y responde en la issue. |
 | `Release` | Push a `main` | Crea tag `vX.Y.Z` y GitHub Release si no existe. |
 
+### Agente revisor automático (`Spec Review`)
+
+`.github/workflows/spec-review.yml` ejecuta una revisión **advisory** de propuestas OpenSpec antes de la aprobación humana. Nunca aprueba, no publica `/approve`, no cambia etiquetas `status:*`, no hace push y no modifica código.
+
+- **Disparadores:** etiqueta `status:awaiting-approval` en una issue abierta, comentario `/review` de `OWNER`, `MEMBER` o `COLLABORATOR` en una issue abierta, o `workflow_dispatch` con número de issue.
+- **Alcance:** exige rama `feature/issue-<n>-*` o `fix/issue-<n>-*` y change activo en `openspec/changes/issue-<n>-*`; ejecuta `openspec validate <change> --strict` antes del modelo. Si falta la rama/change o falla la validación, publica `BLOQUEADA` sin invocar al modelo.
+- **Aislamiento:** el paso de OpenCode no recibe `GITHUB_TOKEN`, `AGENT_PAT` ni secretos de implementación; solo la clave de revisión cuando el modelo la requiere. El comentario y las etiquetas se publican en pasos separados con `contents: read` e `issues: write`. El perfil `.opencode/agents/spec-reviewer.md` es de solo lectura (`read`, `glob`, `grep`); antes de ejecutarlo se restaura `.opencode/`, `.agents/`, `AGENTS.md` y `opencode.json*` desde `origin/develop`.
+- **Configuración:** variable de repositorio `REVIEW_MODEL` (por defecto `openrouter/z-ai/glm-5.3:free`) y secret `REVIEW_API_KEY` (solo si el modelo empieza por `openrouter/`). Alternativa sin clave: `REVIEW_MODEL=opencode/deepseek-v4.1-flash-free`.
+- **Límites gratuitos:** OpenRouter free permite 20 RPM y 50 peticiones/día sin créditos comprados; los modelos gratuitos de OpenCode no publican cuota diaria y pueden rotar.
+- **Veredictos y etiquetas:** `LISTA` → `review:listed`; `CAMBIOS` o `BLOQUEADA` → `review:changes-requested`; fallo, rate limit o salida inválida → comentario `Revisión no disponible` y `review:unavailable`. Las etiquetas `review:*` son informativas y best-effort.
+- **Activación:** los eventos `issues` e `issue_comment` usan el workflow de la rama por defecto (`main`); el revisor se activa cuando el change llega a `main` mediante un release. La revisión automática no sustituye la aprobación humana.
+
 ### GitHub CLI
 
 ```bash

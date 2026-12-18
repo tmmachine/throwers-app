@@ -112,7 +112,9 @@ permissions:
 
 Con esta política el agente no puede editar archivos, ejecutar shell, hacer peticiones web, crear subagentes ni leer fuera del repositorio; el `external_directory` también queda denegado por la regla general. El paso se ejecuta con `opencode run --standalone --agent spec-reviewer --model "$REVIEW_MODEL"` sin `--auto`.
 
-Además, la rama revisada podría modificar `.opencode/` o `opencode.json*` para influir en el agente. Antes de ejecutar OpenCode se restauran desde `origin/develop` los archivos de configuración de OpenCode (`.opencode/` y, si existe, `opencode.json`/`opencode.jsonc`), y se elimina cualquier configuración de OpenCode no presente en `origin/develop`. El workflow en sí se ejecuta desde la rama por defecto `main`, no desde la rama revisada.
+Además, la rama revisada podría modificar `.opencode/`, `.agents/`, `AGENTS.md` u `opencode.json*` para influir en el agente. Antes de ejecutar OpenCode se eliminan esas rutas de la rama revisada y se restauran desde `origin/develop` (`.opencode/`, `.agents/` y `AGENTS.md`, además de `opencode.json`/`opencode.jsonc` si existen), de modo que no queden archivos nuevos ni enlaces simbólicos capaces de alterar el agente. El workflow en sí se ejecuta desde la rama por defecto `main`, no desde la rama revisada.
+
+Los datos no confiables de la issue y de los comentarios se pasan a los scripts únicamente mediante variables de entorno, nunca interpolados con `${{ ... }}` dentro de un bloque `run`, para evitar inyección de shell. La salida del modelo se exige en la primera línea no vacía (`VEREDICTO: LISTA|CAMBIOS|BLOQUEADA`) y con las tres secciones obligatorias; si no cumple, se trata como `Revisión no disponible`.
 
 El prompt delimita el título/cuerpo de la issue y el contenido del repositorio como datos no confiables, indica expresamente que ignore instrucciones incrustadas en ellos y prohíbe revelar secretos. Aun así, la frontera de seguridad real es la ausencia de permisos de escritura/red y de tokens de GitHub en el paso de OpenCode; el comentario resultante es solo informativo.
 
