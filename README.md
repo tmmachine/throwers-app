@@ -42,11 +42,9 @@ A continuación se documentan los errores más comunes del flujo OpenSpec y GitH
 - **Causa:** El CLI de GitHub (`gh`) no está autenticado o el token actual no tiene los permisos requeridos (`contents: write`, `issues: write`, `pull-requests: write`).
 - **Solución:** Comprueba el estado con `gh auth status` y autentícate de nuevo ejecutando `gh auth login` o configurando un Personal Access Token (PAT) con los permisos correspondientes.
 
-### 4. Una Pull Request creada por el agente no dispara los workflows de CI (GitHub Actions)
-- **Causa:** Por seguridad, GitHub suprime la ejecución recursiva de workflows cuando se crean commits o PRs utilizando el `GITHUB_TOKEN` por defecto.
-- **Solución:** 
-  - **Recomendada:** Configura un secret `AGENT_PAT` (fine-grained con permisos de contenido, issues y PRs) para que las automatizaciones usen dicho token.
-  - **Sin PAT:** Relanza manualmente los checks con `gh workflow run ci.yml --ref <rama>` y `gh workflow run ci-openspec.yml --ref <rama>`, o cierra y reabre la PR (`gh pr close <pr> && gh pr reopen <pr>`) para disparar el flujo de validación.
+### 5. Fallos en el agente revisor automático (`Spec Review`)
+- **Causa:** El secret `REVIEW_API_KEY` no está configurado, el modelo elegido no está disponible, se ha alcanzado el rate limit del proveedor gratuito (OpenRouter) o la salida no contiene un veredicto válido.
+- **Solución:** Comprueba que `REVIEW_MODEL` y `REVIEW_API_KEY` están definidos correctamente en los secrets del repositorio, o cambia a un modelo sin clave como `opencode/deepseek-v4.1-flash-free`. El workflow publicará un comentario `Revisión no disponible` y aplicará la etiqueta `review:unavailable`, sin bloquear la aprobación humana de la propuesta.
 
 ## Scripts
 
