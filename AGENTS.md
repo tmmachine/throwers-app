@@ -84,13 +84,18 @@ Issue -> Propuesta/Specs -> Design -> Tasks -> Implementación con subagentes ->
    npx @fission-ai/openspec@2.4.1 validate issue-<num>-<slug> --strict
    ```
 
-5. Haz commit, push y comenta el resumen en la issue:
+5. Haz commit, push y publica la propuesta en la issue, además de dejarla en `proposal.md`:
 
    ```bash
    git push -u origin feature/issue-<num>-<slug>
-   gh issue comment <num> --body "Propuesta lista en openspec/changes/issue-<num>-<slug>. Responde /approve para aprobar."
+   # Prepara un archivo con un resumen breve (change, rama, capabilities, riesgos),
+   # un marcador <!-- openspec-proposal-full:issue-<num> --> y el contenido
+   # íntegro de openspec/changes/issue-<num>-<slug>/proposal.md, y publícalo:
+   gh issue comment <num> --body-file <archivo-comentario-propuesta>
    gh issue edit <num> --add-label status:awaiting-approval
    ```
+
+   Usa `--body-file` para conservar el Markdown. El comentario MUST incluir `proposal.md` completo (no solo un resumen o un enlace); si corriges `proposal.md` durante la planificación, publica la versión actualizada. `specs/` y `design.md` quedan en la rama.
 
 6. **No implementes código en esta fase.** La fase 1 solo produce planificación.
 

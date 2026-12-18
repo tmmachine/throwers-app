@@ -85,7 +85,8 @@ El proceso completo está en `AGENTS.md` y en la skill
    `agent:plan`.
 2. El agente (o tú) crea la rama `feature/issue-<n>-<slug>`, el change
    `openspec/changes/issue-<n>-<slug>/` con `proposal.md`, `specs/` y
-   `design.md`, y comenta la propuesta en la issue. La issue queda en
+   `design.md`, y publica en un comentario de la issue el contenido completo de
+   `proposal.md` además de dejarlo en la rama. La issue queda en
    `status:awaiting-approval`.
 3. Un maintainer responde `/approve` o aplica `status:approved`. Solo entonces
    se genera `tasks.md` y se implementa, delegando bloques a subagentes.
