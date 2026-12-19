@@ -16,7 +16,7 @@ const isoDate = z
 const optionalText = (max = 1000) =>
   z.string().trim().max(max).optional().nullable();
 
-export const throwBlockInputSchema = z.object({
+export const throwBlockBaseSchema = z.object({
   implementId: z.number().int().positive(),
   technique: z.enum(THROW_TECHNIQUES),
   attempts: z.number().int().positive().max(500),
@@ -26,7 +26,7 @@ export const throwBlockInputSchema = z.object({
   notes: optionalText(),
 });
 
-export const strengthBlockInputSchema = z
+export const strengthBlockBaseSchema = z
   .object({
     exerciseId: z.number().int().positive(),
     sets: z.number().int().positive().max(50),
@@ -50,16 +50,31 @@ export const strengthBlockInputSchema = z
     },
   );
 
+export const throwBlockInputSchema = throwBlockBaseSchema;
+export const strengthBlockInputSchema = strengthBlockBaseSchema;
+
+export const throwBlockUpdateSchema = throwBlockBaseSchema.extend({
+  id: z.number().int().positive().optional(),
+});
+
+export const strengthBlockUpdateSchema = strengthBlockBaseSchema.extend({
+  id: z.number().int().positive().optional(),
+});
+
+const sessionFieldsSchema = {
+  date: isoDate,
+  type: z.enum(SESSION_TYPES),
+  phase: z.enum(TRAINING_PHASES).nullable().optional(),
+  week: z.number().int().min(0).max(60).nullable().optional(),
+  location: optionalText(120),
+  focus: optionalText(200),
+  notes: optionalText(),
+};
+
 export const sessionPlanSchema = z
   .object({
     athleteId: z.number().int().positive(),
-    date: isoDate,
-    type: z.enum(SESSION_TYPES),
-    phase: z.enum(TRAINING_PHASES).nullable().optional(),
-    week: z.number().int().min(0).max(60).nullable().optional(),
-    location: optionalText(120),
-    focus: optionalText(200),
-    notes: optionalText(),
+    ...sessionFieldsSchema,
     throwBlocks: z.array(throwBlockInputSchema).max(40).default([]),
     strengthBlocks: z.array(strengthBlockInputSchema).max(40).default([]),
   })
@@ -67,6 +82,14 @@ export const sessionPlanSchema = z
     (plan) => plan.throwBlocks.length + plan.strengthBlocks.length > 0,
     { message: "Añade al menos un bloque de lanzamiento o de fuerza" },
   );
+
+export const sessionUpdateSchema = z.object({
+  athleteId: z.number().int().positive(),
+  sessionId: z.number().int().positive(),
+  ...sessionFieldsSchema,
+  throwBlocks: z.array(throwBlockUpdateSchema).max(40).default([]),
+  strengthBlocks: z.array(strengthBlockUpdateSchema).max(40).default([]),
+});
 
 export const athleteInputSchema = z.object({
   name: z.string().trim().min(2, "El nombre es obligatorio").max(120),
@@ -78,5 +101,8 @@ export const athleteInputSchema = z.object({
 
 export type ThrowBlockInput = z.infer<typeof throwBlockInputSchema>;
 export type StrengthBlockInput = z.infer<typeof strengthBlockInputSchema>;
+export type ThrowBlockUpdate = z.infer<typeof throwBlockUpdateSchema>;
+export type StrengthBlockUpdate = z.infer<typeof strengthBlockUpdateSchema>;
 export type SessionPlanInput = z.infer<typeof sessionPlanSchema>;
+export type SessionUpdateInput = z.infer<typeof sessionUpdateSchema>;
 export type AthleteInput = z.infer<typeof athleteInputSchema>;

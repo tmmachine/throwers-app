@@ -124,6 +124,12 @@ export default async function SessionDetailPage({
         </div>
 
         <div className="flex flex-wrap items-start gap-2">
+          <Link
+            href={`/athletes/${athleteId}/sessions/${sessionId}/edit`}
+            className={buttonSecondary}
+          >
+            Editar sesión
+          </Link>
           {session.status !== "completada" ? (
             <form action={markSessionCompleted}>
               <input type="hidden" name="athleteId" value={athleteId} />
