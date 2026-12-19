@@ -1,25 +1,46 @@
-# Design: Validación de 1RM, cargas y Server Actions
+# Design
 
-## Overview
-Esta solución endurece la seguridad, la integridad de los datos y la robustez de la aplicación mediante validación estricta con Zod en todas las Server Actions de formularios, comprobación explícita de pertenencia de atleta, optimización del guardado de marcas 1RM para preservar `testedAt` en marcas inalteradas, restricción de bloques porcentuales sin 1RM previa, y corrección en la visualización de cargas 0 kg o peso corporal.
+**Issue:** #47 — https://github.com/tmmachine/throwers-app/issues/47
 
-## Architectural Approach
-1. **Esquemas Zod centralizados y reutilizables**: Ampliar o crear esquemas Zod en `src/lib/validation.ts` (o similar) para `saveMaxes`, check-ins, niggle reports y acciones de sesiones.
-2. **Helper de verificación de pertenencia**: Crear un helper seguro en servidor para verificar que sesiones, marcas y registros pertenecen al `athleteId` especificado.
-3. **Lógica de marcas 1RM**: En `saveMaxes`, consultar las marcas existentes antes de actualizar, comparando el nuevo valor con el almacenado para decidir si se actualiza `testedAt` o se conserva el anterior.
-4. **Validación de bloques porcentuales**: En `saveSession`/`updateSession` y en el cliente (`workout-builder.tsx`), comprobar la existencia de 1RM antes de aceptar `loadMode = "percent"`.
-5. **UI y visualización de cargas**: Ajustar los componentes de detalle de sesión y métricas para tratar `weightKg = 0` como "Sin carga externa" sin estimar 1RM en 0 kg.
+## Context
 
-## Components & Modules Affected
-- `src/lib/validation.ts`: Nuevos esquemas Zod.
-- `src/app/actions.ts`: Validación Zod, verificación de pertenencia, lógica de 1RM en `saveMaxes`.
-- `src/app/athletes/[athleteId]/sessions/new/workout-builder.tsx`: Validación de porcentajes en cliente con aviso claro.
-- `src/app/athletes/[athleteId]/sessions/[sessionId]/page.tsx` y componentes de resumen: Visualización de cargas sin peso externo.
-- `src/app/athletes/[athleteId]/maxes/page.tsx`: Manejo de errores de validación de 1RM.
+Véase `proposal.md` para la motivación. Las Server Actions actuales no validan de forma uniforme con Zod ni verifican de forma consistente la pertenencia al atleta; `saveMaxes` reescribe `testedAt` en marcas sin cambios, los bloques porcentuales sin 1RM persisten con `weightKg = null` y los bloques sin carga externa muestran una estimación de 1RM de 0 kg.
 
-## Data & State Changes
-No se requiere nueva migración de esquema de base de datos a menos que se añadan columnas auxiliares (no previstas, las tablas actuales cubren los requisitos). Se mantiene SQLite con Drizzle ORM.
+## Goals / Non-Goals
+
+**Goals:**
+- Centralizar la validación Zod de las Server Actions de formularios en `src/lib/validation.ts` (o helpers equivalentes).
+- Verificar en servidor la existencia y pertenencia atleta-sesión/marca/registro antes de leer o escribir.
+- Corregir `saveMaxes` para conservar `testedAt` en marcas cuyo valor no cambia y rechazar valores inválidos.
+- Rechazar en servidor bloques `loadMode = "percent"` sin 1RM del atleta e impedirlo en la UI.
+- Mostrar "Sin carga externa" con tonelaje 0 y sin 1RM estimado de 0 kg en bloques con `weightKg = 0` o peso corporal.
+- Mostrar en la UI los errores de validación sin romper el flujo móvil.
+
+**Non-Goals:**
+- Implementar autenticación, roles o permisos (issue específica).
+- Rediseñar el modelo de datos o migrar de SQLite/Drizzle.
+- Cambiar la lógica de negocio de edición de sesiones ya cubierta por `session-management`.
+- Añadir un framework de tests E2E completo.
+
+## Decisions
+
+- **Validación Zod centralizada**: Extender `src/lib/validation.ts` con esquemas reutilizables por Server Action (rangos, enums, fechas, identificadores) en lugar de validar manualmente en cada acción. Se descarta duplicar reglas entre cliente y servidor: el cliente reutiliza los esquemas y el servidor siempre revalida.
+- **Helper común de pertenencia**: Añadir un helper de servidor que compruebe que la sesión, marca, check-in o molestia existe y pertenece al `athleteId` indicado, devolviendo un resultado tipado. Se descarta confiar en el `athleteId` oculto del formulario o en validaciones solo en cliente.
+- **Comparación previa en `saveMaxes`**: Leer las marcas existentes del atleta y comparar el valor numérico antes de actualizar; solo actualizar `testedAt` cuando el valor cambia. Se descarta comparar solo por fecha o reescribir siempre `testedAt`.
+- **Bloques porcentuales sin 1RM**: Validar en servidor en `saveSession`/`updateSession` que exista 1RM para el ejercicio cuando `loadMode = "percent"`, y replicar el aviso en `workout-builder.tsx`. Se descarta permitir `weightKg = null` y corregir a posteriori.
+- **Presentación de carga sin peso externo**: Tratar `weightKg = 0` o modo kg de peso corporal como "Sin carga externa" con tonelaje 0, y omitir la estimación de 1RM cuando no hay carga externa. Se descarta mostrar 0 kg como si fuera una estimación real.
+- **Respuestas de error controladas**: Las Server Actions devuelven errores en español con resultados tipados; la UI los muestra sin romper el flujo móvil. Se descarta lanzar excepciones no controladas.
+
+## Risks / Trade-offs
+
+- [Riesgo] Relajar o romper sesiones, marcas o check-ins existentes con datos previos limítrofes. → [Mitigación] Mantener compatibilidad con los datos existentes, validar únicamente en escritura y añadir comprobaciones de regresión para los casos descritos en la issue.
+- [Riesgo] Duplicar reglas de validación entre cliente y servidor y que se desincronicen. → [Mitigación] Reutilizar los esquemas Zod en `src/lib/validation.ts` y considerar siempre la validación de servidor como autoritativa.
+- [Riesgo] Rechazar bloques porcentuales legítimos por una consulta de 1RM incorrecta. → [Mitigación] Consultar la 1RM por `athleteId` y `exerciseId` con la misma lógica que el resto de la app y cubrir el caso con verificación reproducible.
+- [Riesgo] Cambios de UI que afecten al flujo móvil. → [Mitigación] Mostrar los errores con mensajes claros y probar el flujo en móvil/escritorio.
+
 
 ## Verification Plan
+
 - Validar con `npx @fission-ai/openspec@2.4.1 validate issue-47-validar-marcas-1rm-cargas-y-acciones --strict`.
-- Ejecutar pruebas de tipo y lint (`npm run check`).
+- Ejecutar `./scripts/post-edit-hook.sh`, `npm run check` y `npx @fission-ai/openspec@2.4.1 validate --all --strict`.
+- Comprobar de forma reproducible los casos de aceptación: 1RM sin cambios conserva `testedAt`, bloque porcentual sin 1RM rechazado, bloque sin carga externa mostrado correctamente y Server Actions con datos inválidos o de otro atleta rechazadas.
