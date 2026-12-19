@@ -1,6 +1,6 @@
 {
   "name": "throwers-app",
-  "version": "0.2.3",
+  "version": "0.3.2",
   "private": true,
   "scripts": {
     "predev": "node scripts/setup.mjs",
@@ -21,6 +21,7 @@
     "openspec:list": "npx --yes @fission-ai/openspec@2.4.1 list",
     "spec:gate": "node scripts/ci-spec-gate.mjs",
     "post-edit": "./scripts/post-edit-hook.sh",
+    "auth:hash": "node scripts/auth-hash.mjs",
     "git:feature": "node scripts/branch-new.mjs feature",
     "git:fix": "node scripts/branch-new.mjs fix",
     "git:release": "node scripts/branch-new.mjs release",
