@@ -254,6 +254,9 @@ export const readinessLogs = sqliteTable(
   },
   (table) => [
     uniqueIndex("readiness_logs_session_idx").on(table.sessionId),
+    uniqueIndex("readiness_logs_athlete_date_null_session_idx")
+      .on(table.athleteId, table.date)
+      .where(sql`${table.sessionId} is null`),
     index("readiness_logs_athlete_date_idx").on(table.athleteId, table.date),
     check(
       "readiness_logs_energy_check",

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidISODate } from "./date";
 import {
   LOAD_MODES,
   SESSION_TYPES,
@@ -9,7 +10,8 @@ import {
 
 const isoDate = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha no válida (YYYY-MM-DD)");
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha no válida (YYYY-MM-DD)")
+  .refine(isValidISODate, "Fecha no válida (calendario incorrecto)");
 
 const optionalText = (max = 1000) =>
   z.string().trim().max(max).optional().nullable();
