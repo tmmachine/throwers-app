@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SessionForm } from "@/components/session-form";
 import { getAthleteMaxMap, listExercises, listImplements, getSessionDetail } from "@/db/queries";
+import { requirePageSession } from "@/lib/auth-guards";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +11,7 @@ export default async function EditSessionPage({
 }: {
   params: Promise<{ athleteId: string; sessionId: string }>;
 }) {
+  await requirePageSession();
   const { athleteId: rawAthleteId, sessionId: rawSessionId } = await params;
   const athleteId = Number(rawAthleteId);
   const sessionId = Number(rawSessionId);

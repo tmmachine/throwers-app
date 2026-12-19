@@ -35,6 +35,7 @@ import {
   TECHNIQUE_LABELS,
 } from "@/lib/constants";
 import { formatDate } from "@/lib/date";
+import { requirePageSession } from "@/lib/auth-guards";
 import {
   blockTonnage,
   estimateOneRepMax,
@@ -50,6 +51,7 @@ export default async function SessionDetailPage({
 }: {
   params: Promise<{ athleteId: string; sessionId: string }>;
 }) {
+  await requirePageSession();
   const { athleteId: rawAthleteId, sessionId: rawSessionId } = await params;
   const athleteId = Number(rawAthleteId);
   const sessionId = Number(rawSessionId);

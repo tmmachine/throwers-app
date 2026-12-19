@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getAthlete, getAthleteMaxMap, listExercises, listImplements } from "@/db/queries";
 import { todayISO } from "@/lib/date";
+import { requirePageSession } from "@/lib/auth-guards";
 import { WorkoutBuilder } from "./workout-builder";
 
 export const dynamic = "force-dynamic";
@@ -11,6 +12,7 @@ export default async function NewSessionPage({
 }: {
   params: Promise<{ athleteId: string }>;
 }) {
+  await requirePageSession();
   const { athleteId: rawId } = await params;
   const athleteId = Number(rawId);
   if (!Number.isInteger(athleteId)) notFound();

@@ -14,6 +14,7 @@ import {
   EXERCISE_CATEGORY_LABELS,
 } from "@/lib/constants";
 import { todayISO } from "@/lib/date";
+import { requirePageSession } from "@/lib/auth-guards";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,7 @@ export default async function MaxesPage({
 }: {
   params: Promise<{ athleteId: string }>;
 }) {
+  await requirePageSession();
   const { athleteId: rawId } = await params;
   const athleteId = Number(rawId);
   if (!Number.isInteger(athleteId)) notFound();
