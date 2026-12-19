@@ -1,16 +1,18 @@
 # Proposal
 
+**Issue:** #49 — https://github.com/tmmachine/throwers-app/issues/49
+
 ## Why
 
 Endurecer las validaciones SDD/CI para evitar que se puedan pasar por alto o falsear checks de OpenSpec sin un change activo real, asegurar que la fase plan proteja el código de producción, unificar la exigencia de referencias a especificaciones en Gitflow y fijar la versión de Node 24 en todo el entorno y empaquetado.
 
 ## What Changes
 
-- Modificar `scripts/ci-spec-gate.mjs` y `.github/workflows/ci-openspec.yml` para que el gate exija un change activo real bajo `openspec/changes/<change>/` con `proposal.md` y specs válidos, descartando falsos positivos basados solo en la mención en el cuerpo de la PR o en la presencia de cambios en `archive/`.
-- Actualizar `.github/workflows/agent-issue-dispatch.yml` en la fase `plan` para rechazar explícitamente cualquier commit o modificación en carpetas de producción (`src/**`, `drizzle/**`, `package.json`, etc.) o la creación de `tasks.md`.
-- Ajustar `gitflow.yml` para exigir estrictamente el formato `Spec: #N` en PRs de `feature/*`, alineado con la documentación de `AGENTS.md`.
-- Añadir `.nvmrc` con `24` y actualizar `engines` en `package.json` para requerir Node 24.
-- Actualizar `README.md` y `AGENTS.md` si fuera necesario para documentar estas restricciones y requerimientos de entorno.
+- Modificar `scripts/ci-spec-gate.mjs` y `.github/workflows/ci-openspec.yml` para que el gate exija un change activo real bajo `openspec/changes/<change>/` con `proposal.md` y al menos un archivo de spec válido, descartando falsos positivos basados solo en la mención en el cuerpo de la PR o en la presencia de cambios en `archive/`. La etiqueta `spec:skip` se mantiene como excepción justificada para cambios sin comportamiento observable.
+- Actualizar `.github/workflows/agent-issue-dispatch.yml` en la fase `plan` para rechazar explícitamente cualquier commit o modificación en archivos de producción (`src/**`, `drizzle/**`, `public/**`, `package.json`, `package-lock.json`, `next.config.*`, `tsconfig.json`, `drizzle.config.*`, `eslint.config.*`) o la creación de `tasks.md`.
+- Ajustar `.github/workflows/gitflow.yml` para exigir estrictamente el formato `Spec: #<num>` (por ejemplo `Spec: #49`) en PRs de `feature/*`, y alinear `AGENTS.md`, `.github/pull_request_template.md` y la documentación con ese formato.
+- Añadir `.nvmrc` con `24` y actualizar `engines.node` en `package.json` para requerir Node 24, alineado con los workflows de CI que ya usan Node 24.
+- Actualizar `README.md` y `AGENTS.md` para documentar estas restricciones y requerimientos de entorno.
 
 ## Capabilities
 
@@ -21,7 +23,14 @@ Endurecer las validaciones SDD/CI para evitar que se puedan pasar por alto o fal
 ### Modified Capabilities
 - (Ninguna capability existente requiere modificación de requisitos funcionales de usuario, solo endurecimiento de infraestructura/CI y runtime).
 
+## Out of Scope
+
+- Cambios en la lógica de negocio de la aplicación web, el modelo de datos o las migraciones.
+- Añadir tests E2E o unitarios completos.
+- Rediseñar el flujo de agentes o cambiar el modelo de IA.
+- Cambiar la plataforma de despliegue.
+
 ## Impact
 
-- Entorno de CI/CD, scripts de validación OpenSpec (`scripts/ci-spec-gate.mjs`), workflows de GitHub Actions (`agent-issue-dispatch.yml`, `gitflow.yml`, `ci-openspec.yml`), `package.json`, `.nvmrc` y documentación.
+- Entorno de CI/CD, scripts de validación OpenSpec (`scripts/ci-spec-gate.mjs`), workflows de GitHub Actions (`agent-issue-dispatch.yml`, `gitflow.yml`, `ci-openspec.yml`), `package.json`, `.nvmrc`, `.github/pull_request_template.md` y documentación.
 - No afecta a la lógica de negocio de la aplicación web ni a la base de datos de producción.
