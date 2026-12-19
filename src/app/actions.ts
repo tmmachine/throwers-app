@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
@@ -13,7 +13,7 @@ import {
   strengthBlocks,
   throwBlocks,
 } from "@/db/schema";
-import { todayISO } from "@/lib/date";
+import { isValidISODate, todayISO } from "@/lib/date";
 import { percentToKg } from "@/lib/metrics";
 import {
   athleteInputSchema,
@@ -50,7 +50,8 @@ function intOrNull(formData: FormData, key: string): number | null {
 
 function optionalDate(formData: FormData, key: string): string | null {
   const value = text(formData, key);
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
+  if (value === "") return null;
+  return isValidISODate(value) ? value : "INVALID";
 }
 
 function refreshAthlete(athleteId: number) {
@@ -256,10 +257,14 @@ export async function saveReadiness(formData: FormData) {
   const energy = intOrNull(formData, "energy");
   if (!athleteId || energy === null) return;
 
+  const parsedDate = optionalDate(formData, "date");
+  if (parsedDate === "INVALID") return;
+  const dateValue = parsedDate ?? todayISO();
+
   const values = {
     athleteId,
     sessionId,
-    date: optionalDate(formData, "date") ?? todayISO(),
+    date: dateValue,
     sleepHours: numberOrNull(formData, "sleepHours"),
     sleepQuality: intOrNull(formData, "sleepQuality"),
     energy,
@@ -288,7 +293,22 @@ export async function saveReadiness(formData: FormData) {
       })
       .run();
   } else {
-    db.insert(readinessLogs).values(values).run();
+    db.insert(readinessLogs)
+      .values(values)
+      .onConflictDoUpdate({
+        target: [readinessLogs.athleteId, readinessLogs.date],
+        targetWhere: sql`${readinessLogs.sessionId} is null`,
+        set: {
+          sleepHours: values.sleepHours,
+          sleepQuality: values.sleepQuality,
+          energy: values.energy,
+          stress: values.stress,
+          soreness: values.soreness,
+          bodyWeightKg: values.bodyWeightKg,
+          notes: values.notes,
+        },
+      })
+      .run();
   }
 
   refreshAthlete(athleteId);
