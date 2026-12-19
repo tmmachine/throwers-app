@@ -2,7 +2,9 @@
 
 import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { z } from "zod";
 import { getDb } from "@/db";
 import {
   athleteMaxes,
@@ -14,6 +16,22 @@ import {
   throwBlocks,
 } from "@/db/schema";
 import { isValidISODate, todayISO } from "@/lib/date";
+import {
+  clearSessionCookieOptions,
+  createSessionToken,
+  getAuthConfig,
+  SESSION_COOKIE_NAME,
+  sessionCookieOptions,
+  verifyCredentials,
+} from "@/lib/auth";
+import { requireActionSession } from "@/lib/auth-guards";
+import {
+  checkLoginRateLimit,
+  clearLoginAttempts,
+  getClientIp,
+  recordLoginFailure,
+  sleep,
+} from "@/lib/auth-rate-limit";
 import { percentToKg } from "@/lib/metrics";
 import {
   athleteInputSchema,
@@ -56,12 +74,78 @@ function optionalDate(formData: FormData, key: string): string | null {
   return isValidISODate(value) ? value : "INVALID";
 }
 
+const GENERIC_LOGIN_ERROR = "No se pudo iniciar sesión";
+const loginFormSchema = z.object({
+  username: z.string().trim().min(1).max(200),
+  password: z.string().min(1).max(200),
+});
+
 function refreshAthlete(athleteId: number) {
   revalidatePath("/");
   revalidatePath(`/athletes/${athleteId}`);
 }
 
+async function requireFormSession(): Promise<void> {
+  if (!(await requireActionSession())) redirect("/login");
+}
+
+export async function login(
+  _prevState: { error: string | null },
+  formData: FormData,
+): Promise<{ error: string | null }> {
+  const rawPassword = formData.get("password");
+  const parsed = loginFormSchema.safeParse({
+    username: text(formData, "username"),
+    password: typeof rawPassword === "string" ? rawPassword : "",
+  });
+  if (!parsed.success) {
+    return { error: GENERIC_LOGIN_ERROR };
+  }
+
+  const requestHeaders = await headers();
+  const ip = getClientIp(requestHeaders);
+  const rateLimit = checkLoginRateLimit(ip);
+  if (!rateLimit.allowed) {
+    return { error: GENERIC_LOGIN_ERROR };
+  }
+  if (rateLimit.delayMs > 0) {
+    await sleep(rateLimit.delayMs);
+  }
+
+  const configResult = getAuthConfig();
+  if (configResult.status !== "ok") {
+    recordLoginFailure(ip);
+    return { error: GENERIC_LOGIN_ERROR };
+  }
+
+  const valid = verifyCredentials(
+    parsed.data.username,
+    parsed.data.password,
+    configResult.config,
+  );
+  if (!valid) {
+    recordLoginFailure(ip);
+    return { error: GENERIC_LOGIN_ERROR };
+  }
+
+  clearLoginAttempts(ip);
+  const token = createSessionToken(
+    configResult.config.username,
+    configResult.config.secret,
+  );
+  const cookieStore = await cookies();
+  cookieStore.set(SESSION_COOKIE_NAME, token, sessionCookieOptions());
+  redirect("/");
+}
+
+export async function logout(): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.set(SESSION_COOKIE_NAME, "", clearSessionCookieOptions());
+  redirect("/login");
+}
+
 export async function createAthlete(formData: FormData) {
+  await requireFormSession();
   const bodyWeight = numberOrNull(formData, "bodyWeightKg");
   const parsed = athleteInputSchema.safeParse({
     name: text(formData, "name"),
@@ -95,6 +179,9 @@ export async function createAthlete(formData: FormData) {
 export async function createSession(
   input: SessionPlanInput,
 ): Promise<{ error: string } | void> {
+  if (!(await requireActionSession())) {
+    return { error: "Sesión no válida o caducada" };
+  }
   const parsed = sessionPlanSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -221,6 +308,7 @@ export async function createSession(
 }
 
 export async function markSessionCompleted(formData: FormData) {
+  await requireFormSession();
   const athleteId = intOrNull(formData, "athleteId");
   const sessionId = intOrNull(formData, "sessionId");
   if (!athleteId || !sessionId) return;
@@ -238,6 +326,7 @@ export async function markSessionCompleted(formData: FormData) {
 }
 
 export async function deleteSession(formData: FormData) {
+  await requireFormSession();
   const athleteId = intOrNull(formData, "athleteId");
   const sessionId = intOrNull(formData, "sessionId");
   if (!athleteId || !sessionId) return;
@@ -254,6 +343,7 @@ export async function deleteSession(formData: FormData) {
 }
 
 export async function saveReadiness(formData: FormData) {
+  await requireFormSession();
   const athleteId = intOrNull(formData, "athleteId");
   const sessionId = intOrNull(formData, "sessionId");
   const energy = intOrNull(formData, "energy");
@@ -320,6 +410,7 @@ export async function saveReadiness(formData: FormData) {
 }
 
 export async function addNiggle(formData: FormData) {
+  await requireFormSession();
   const athleteId = intOrNull(formData, "athleteId");
   const sessionId = intOrNull(formData, "sessionId");
   const severity = intOrNull(formData, "severity");
@@ -351,6 +442,7 @@ export async function addNiggle(formData: FormData) {
 }
 
 export async function resolveNiggle(formData: FormData) {
+  await requireFormSession();
   const id = intOrNull(formData, "id");
   const athleteId = intOrNull(formData, "athleteId");
   const sessionId = intOrNull(formData, "sessionId");
@@ -371,6 +463,7 @@ export async function resolveNiggle(formData: FormData) {
 }
 
 export async function saveMaxes(formData: FormData) {
+  await requireFormSession();
   const athleteId = intOrNull(formData, "athleteId");
   if (!athleteId) return;
 
@@ -435,6 +528,9 @@ export async function saveMaxes(formData: FormData) {
 export async function updateSession(
   input: SessionUpdateInput,
 ): Promise<{ error: string } | void> {
+  if (!(await requireActionSession())) {
+    return { error: "Sesión no válida o caducada" };
+  }
   const parsed = sessionUpdateSchema.safeParse(input);
   if (!parsed.success) {
     return {

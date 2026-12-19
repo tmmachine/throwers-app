@@ -26,6 +26,75 @@ La base de datos se crea en `data/throwers.db` (ignorada por git). Para usar otr
 ruta, define `DATABASE_PATH` con una ruta absoluta o relativa al proyecto (ver
 `.env.example`).
 
+## Autenticación y acceso
+
+El acceso está protegido con credenciales de entorno para el cuerpo técnico. No
+hay usuarios ni contraseñas en SQLite ni en el repositorio, y no existen
+credenciales por defecto.
+
+Variables obligatorias (ver `.env.example`; `.env` está ignorado por git):
+
+| Variable | Descripción |
+| --- | --- |
+| `AUTH_USERNAME` | Usuario único del cuerpo técnico (no vacío, máximo 200 caracteres). |
+| `AUTH_PASSWORD_HASH` | Hash `scrypt$N$r$p$sal$hash` de la contraseña. |
+| `AUTH_SECRET` | Secreto de firma HMAC de la cookie de sesión (mínimo 32 caracteres). |
+
+Generar el hash de la contraseña sin dejarla en el historial (mínimo 12
+caracteres):
+
+```bash
+npm run auth:hash
+# En entornos no interactivos: printf '%s' 'contraseña-larga' | npm run auth:hash --silent
+```
+
+Generar un `AUTH_SECRET` aleatorio:
+
+```bash
+openssl rand -base64 48
+```
+
+Copia los valores a `.env` y arranca la aplicación. Sin las tres variables
+válidas el sistema **falla cerrado**: las rutas protegidas responden `503` sin
+datos, el login no emite cookie y las Server Actions se rechazan sin escribir.
+La validación es perezosa (en tiempo de petición), por lo que `npm run build`
+funciona en CI sin secretos.
+
+La sesión viaja en una cookie `throwers_session` firmada con HMAC-SHA256,
+`HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` en producción y caducidad
+absoluta de 12 horas. En producción es obligatorio servir la aplicación por
+HTTPS (el despliegue con Caddy de las issues #43/#54 lo gestiona); sin HTTPS la
+cookie `Secure` no se envía. Rotar `AUTH_SECRET` invalida todas las sesiones y
+rotar la contraseña requiere regenerar `AUTH_PASSWORD_HASH`.
+
+Limitaciones conocidas:
+
+- No hay revocación individual de sesiones en servidor; caducan a las 12 horas
+  o al rotar `AUTH_SECRET`.
+- La mitigación de fuerza bruta es en memoria por IP (5 intentos fallidos en
+  15 minutos bloquean la IP 15 minutos, con retardo progresivo acotado). Un
+  reinicio limpia los contadores y no se comparte entre instancias; el proxy
+  inverso (Caddy/WAF) es una capa complementaria recomendable.
+- La IP se toma de `x-forwarded-for` / `x-real-ip`, por lo que la aplicación
+  debe estar detrás del proxy inverso.
+
+Verificación reproducible del acceso:
+
+1. Configura un `.env` con las tres variables y arranca con `npm run dev` (o
+   `npm run build && npm start`).
+2. Sin cookie, `curl -i http://localhost:3000/` responde `307`/`302` a
+   `/login`; `GET /login` responde `200`; las rutas de atletas redirigen a
+   `/login`.
+3. Un POST de Server Action sin sesión (cabecera `Next-Action` o método no GET)
+   responde `401` sin modificar la base de datos.
+4. Inicia sesión en `/login` con usuario y contraseña válidos: se emite la
+   cookie y redirige a `/`; las rutas y acciones funcionan con normalidad.
+5. Pulsa «Salir»: se elimina la cookie y se redirige a `/login`; las peticiones
+   posteriores vuelven a ser denegadas.
+6. Comprobaciones del repositorio: `npm run check`,
+   `npx --yes @fission-ai/openspec@2.4.1 validate --all --strict` y
+   `./scripts/post-edit-hook.sh`.
+
 ## Solución de problemas
 
 A continuación se documentan los errores más comunes del flujo OpenSpec y GitHub Actions, junto con sus soluciones:
@@ -71,6 +140,7 @@ A continuación se documentan los errores más comunes del flujo OpenSpec y GitH
 | `npm run openspec:list` | Lista los changes activos |
 | `npm run spec:gate` | Comprueba que el código tiene su change de OpenSpec |
 | `npm run post-edit` | ESLint de archivos cambiados + typecheck |
+| `npm run auth:hash` | Genera un hash scrypt para `AUTH_PASSWORD_HASH` |
 | `npm run git:feature -- <slug>` | Crea `feature/<slug>` desde `develop` |
 | `npm run git:fix -- <slug>` | Crea `fix/<slug>` desde `develop` |
 | `npm run git:release -- <version>` | Crea `release/<version>` y sube la versión |
@@ -144,6 +214,7 @@ Los disparadores `issues` e `issue_comment` solo ejecutan el workflow que está 
 
 ## Rutas
 
+- `/login` — acceso del cuerpo técnico (pública, sin datos de atletas).
 - `/` — listado y alta de atletas.
 - `/athletes/[athleteId]` — semana actual, sesiones, check-in rápido y molestias.
 - `/athletes/[athleteId]/sessions/new` — definición de entrenamiento con bloques

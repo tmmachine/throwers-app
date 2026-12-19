@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { createAthlete } from "./actions";
+import { createAthlete } from "@/app/actions";
 import {
   Badge,
   Card,
@@ -10,6 +10,7 @@ import {
   labelClass,
 } from "@/components/ui";
 import { listAthletes } from "@/db/queries";
+import { requirePageSession } from "@/lib/auth-guards";
 import { SEX_LABELS, SEXES } from "@/lib/constants";
 import { formatDateTime } from "@/lib/date";
 
@@ -20,6 +21,7 @@ export default async function HomePage({
 }: {
   searchParams: Promise<{ error?: string }>;
 }) {
+  await requirePageSession();
   const { error } = await searchParams;
   const athletes = listAthletes();
 
