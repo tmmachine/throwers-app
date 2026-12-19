@@ -11,6 +11,13 @@ export function startOfWeekISO(dateISO: string = todayISO()): string {
   return date.toISOString().slice(0, 10);
 }
 
+/** Sunday of the week containing `weekStartISO`, as YYYY-MM-DD. */
+export function endOfWeekISO(weekStartISO: string = startOfWeekISO()): string {
+  const date = new Date(`${weekStartISO}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + 6);
+  return date.toISOString().slice(0, 10);
+}
+
 export function formatDate(dateISO: string, locale = "es-ES"): string {
   return new Intl.DateTimeFormat(locale, {
     weekday: "short",
