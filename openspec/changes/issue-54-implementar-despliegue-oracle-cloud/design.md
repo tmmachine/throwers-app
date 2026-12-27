@@ -35,8 +35,8 @@ Véase `proposal.md` — Why. Estado actual relevante:
 - **Base:** `node:24-bookworm-slim` en todas las etapas para compatibilidad glibc con binarios nativos de `better-sqlite3` en Linux amd64 y arm64.
 - **Etapas:**
   1. `builder` / `deps`: `npm ci` (con dependencias de desarrollo para compilar) e instalación solo en esta etapa de herramientas de compilación (`python3`, `make`, `g++`) si el prebuild de `better-sqlite3` no está disponible; se ejecuta `npm run build` con `output: "standalone"` en `next.config.ts`.
-  2. `migrate`: imagen/etapa separada basada en `node:24-bookworm-slim` que contiene `node_modules` con `drizzle-kit` y `tsx`, `drizzle/`, `src/db/seed.ts`, `src/db/schema.ts`, `src/db/index.ts`, `drizzle.config.ts` y `package.json`. Ejecuta `npm run db:migrate` y `npm run db:seed` usando los binarios locales (sin `npx` ni descargas de red). Es el target que usa el servicio `migrate` de Compose.
-  3. `runner`: imagen final sin herramientas de compilación; copia `.next/standalone`, `.next/static`, `public/` si existe y configura `NODE_ENV=production`, `PORT=3000`, `HOSTNAME=0.0.0.0`. Crea/usa usuario no root `nextjs` (UID/GID 1001) y `USER nextjs`.
+  2. `migrate`: imagen/etapa separada basada en `node:24-bookworm-slim` que contiene `node_modules` con `drizzle-kit` y `tsx`, `drizzle/`, `src/db/seed.ts`, `src/db/schema.ts`, `src/db/index.ts`, `src/lib/` (constantes que importa el esquema), `drizzle.config.ts` y `package.json`. Ejecuta `npm run db:migrate` y `npm run db:seed` usando los binarios locales (sin `npx` ni descargas de red). Es el target que usa el servicio `migrate` de Compose.
+  3. `runner`: imagen final sin herramientas de compilación; copia `.next/standalone`, `.next/static`, `public/` si existe y los prebuilds de `better-sqlite3` (amd64/arm64) desde `deps`, y configura `NODE_ENV=production`, `PORT=3000`, `HOSTNAME=0.0.0.0`. Crea/usa usuario no root `nextjs` (UID/GID 1001) y `USER nextjs`.
 - **Healthcheck:** el contenedor `app` ejecuta un healthcheck con Node (`fetch("http://127.0.0.1:3000/login")`) esperando HTTP 200; `/login` es la ruta pública que no requiere sesión ni toca SQLite. El healthcheck de Compose usa la misma comprobación.
 - **`.dockerignore`:** excluye `.git`, `node_modules`, `.next`, `data`, `*.db*`, `.env`, `.env.*` (permitiendo solo lo necesario del build), documentación no necesaria y artefactos locales para que secretos y bases de datos nunca entren en el contexto de build.
 
@@ -77,7 +77,7 @@ Véase `proposal.md` — Why. Estado actual relevante:
 - `.github/workflows/publish-image.yml` se dispara en `release: types: [published]` (tags de release de `main`) y `workflow_dispatch` para reintentos manuales; comprueba que el commit/tag corresponde a `main` antes de publicar.
 - Ejecuta `npm ci` y `npm run check` (lint + typecheck + build) antes de construir la imagen.
 - Usa `docker/setup-qemu-action` y `docker/setup-buildx-action`, login en `ghcr.io` con `GITHUB_TOKEN` (`permissions: contents: read`, `packages: write`) y construye para `linux/amd64,linux/arm64`.
-- Publica `ghcr.io/<owner>/throwers-app:v<version>` y `ghcr.io/<owner>/throwers-app:sha-<commit-sha>` como etiquetas inmutables; no se publica `latest` para evitar ambigüedad. No usa secretos de aplicación ni de producción.
+- Publica `ghcr.io/<owner>/throwers-app:v<version>` y `ghcr.io/<owner>/throwers-app:sha-<commit-sha>` (runner) y sus equivalentes `v<version>-migrate` y `sha-<commit-sha>-migrate` (etapa de migraciones) como etiquetas inmutables; no se publica `latest` para evitar ambigüedad. Ejecuta un smoke de `better-sqlite3` y de migraciones/seed en `linux/amd64` y `linux/arm64`. No usa secretos de aplicación ni de producción.
 - El runbook fija las etiquetas inmutables en Compose para desplegar y hacer rollback.
 
 **Alternativas descartadas:**
