@@ -1,0 +1,68 @@
+name: throwers
+
+services:
+  migrate:
+    image: ${THROWERS_MIGRATE_IMAGE:-throwers-app:migrate-local}
+    build:
+      context: .
+      target: migrate
+    environment:
+      NODE_ENV: production
+      DATABASE_PATH: /app/data/throwers.db
+    volumes:
+      - ${THROWERS_DATA_DIR:-/srv/throwers/data}:/app/data
+    restart: "no"
+
+  app:
+    image: ${THROWERS_IMAGE:-throwers-app:local}
+    build:
+      context: .
+      target: runner
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+      DATABASE_PATH: /app/data/throwers.db
+      AUTH_USERNAME: ${AUTH_USERNAME:?Define AUTH_USERNAME en .env}
+      AUTH_PASSWORD_HASH: ${AUTH_PASSWORD_HASH:?Define AUTH_PASSWORD_HASH en .env}
+      AUTH_SECRET: ${AUTH_SECRET:?Define AUTH_SECRET en .env}
+    volumes:
+      - ${THROWERS_DATA_DIR:-/srv/throwers/data}:/app/data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/login').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    environment:
+      DOMAIN: ${DOMAIN:?Define DOMAIN en .env}
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER:?Define BASIC_AUTH_USER en .env}
+      BASIC_AUTH_PASSWORD_HASH: ${BASIC_AUTH_PASSWORD_HASH:?Define BASIC_AUTH_PASSWORD_HASH en .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

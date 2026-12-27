@@ -95,6 +95,51 @@ Verificación reproducible del acceso:
    `npx --yes @fission-ai/openspec@2.4.1 validate --all --strict` y
    `./scripts/post-edit-hook.sh`.
 
+## Despliegue en producción
+
+El runbook completo está en [`docs/deployment.md`](docs/deployment.md). Resumen
+de la arquitectura: Oracle Cloud Always Free (VM Ubuntu 24.04), Docker Compose
+con servicios `migrate` (one-shot), `app` (Next.js standalone, usuario no root)
+y `caddy` (TLS Let's Encrypt + Basic Auth provisional), volumen persistente
+`/srv/throwers/data:/app/data` y backups fuera de la VM en Oracle Cloud Object
+Storage.
+
+El workflow `.github/workflows/publish-image.yml` publica la imagen multi-arquitectura
+(`linux/amd64` y `linux/arm64`) en GHCR al publicar una GitHub Release de
+`main`, con etiquetas inmutables `vX.Y.Z` y `sha-<commit>` para la aplicación y
+`vX.Y.Z-migrate` / `sha-<commit>-migrate` para las migraciones.
+
+Variables de producción (ver `.env.example`; nunca guardes secretos reales en
+git; los valores con `$` van entre comillas simples en `.env`):
+
+| Variable | Descripción |
+| --- | --- |
+| `DOMAIN` | Subdominio público servido por Caddy con TLS automático. |
+| `BASIC_AUTH_USER` | Usuario de HTTP Basic Auth provisional de Caddy. |
+| `BASIC_AUTH_PASSWORD_HASH` | Hash bcrypt generado con `caddy hash-password`. |
+| `AUTH_USERNAME` | Usuario de la autenticación de aplicación (#48). |
+| `AUTH_PASSWORD_HASH` | Hash scrypt generado con `npm run auth:hash`. |
+| `AUTH_SECRET` | Secreto de firma HMAC de la cookie de sesión (mínimo 32 caracteres). |
+| `THROWERS_IMAGE` | Imagen inmutable del runner en GHCR (`vX.Y.Z` o `sha-...`). |
+| `THROWERS_MIGRATE_IMAGE` | Imagen inmutable de migraciones/seed en GHCR. |
+| `THROWERS_DATA_DIR` | Directorio del host montado en `/app/data` (por defecto `/srv/throwers/data`). |
+| `DATABASE_PATH` | Ruta de SQLite en el host para los scripts de backup/restore. |
+| `BACKUP_DIR` | Directorio local de backups (por defecto `/srv/throwers/backups`). |
+| `BACKUP_S3_ENDPOINT` | Endpoint S3 compatible de Oracle Cloud Object Storage. |
+| `BACKUP_S3_BUCKET` | Bucket privado de backups. |
+| `BACKUP_S3_REGION` | Región del bucket/endpoint. |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | Credenciales S3 limitadas al bucket. |
+| `BACKUP_ALERT_WEBHOOK_URL` | URL opcional que recibe un POST JSON si falla el backup. |
+
+Herramientas operativas del repositorio:
+
+- `scripts/backup-sqlite.sh`: backup online, compresión, verificación,
+  retención de 7 diarios + 4 semanales y subida a Object Storage.
+- `scripts/verify-sqlite-backup.sh`: comprueba integridad y tablas principales
+  restaurando en un directorio temporal.
+- `scripts/restore-sqlite-backup.sh`: descarga/verifica/restaura con confirmación
+  explícita, copia previa de la base y parada/arranque controlados.
+
 ## Solución de problemas
 
 A continuación se documentan los errores más comunes del flujo OpenSpec y GitHub Actions, junto con sus soluciones:
