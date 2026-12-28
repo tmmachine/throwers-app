@@ -17,7 +17,7 @@ Endurecer las validaciones SDD/CI para evitar que se puedan pasar por alto o fal
 ## Capabilities
 
 ### New Capabilities
-- `sdd-validation-hardening`: Reglas de validación robustas para el gate de CI y el dispatch agéntico que aseguran la existencia de un change activo y evitan alteraciones de producción en fase plan.
+- `sdd-validation-hardening`: Reglas de validación robustas para el gate de CI y el dispatch agéntico que aseguran la existencia de un change real (activo o archivado en la misma PR con la spec principal actualizada) y evitan alteraciones de producción en fase plan.
 - `node-runtime-pinning`: Declaración estricta de la versión de Node 24 soportada mediante `.nvmrc` y `engines` en `package.json`.
 
 ### Modified Capabilities
