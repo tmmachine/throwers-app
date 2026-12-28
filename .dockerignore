@@ -1,0 +1,38 @@
+# Dependencias y artefactos locales
+node_modules
+.next
+dist
+build
+*.tsbuildinfo
+
+# Git, editor y CI
+.git
+.gitignore
+.github
+.opencode
+.agents
+AGENTS.md
+
+# Documentación y OpenSpec no necesarios en la imagen
+openspec
+docs
+README.md
+AGENTS.md
+*.md
+
+# Secretos, configuración local y bases de datos
+.env
+.env.*
+data
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+backups
+*.log
+
+# Orquestación local
+compose.yaml
+deploy
+Dockerfile
+.dockerignore

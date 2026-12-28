@@ -1,0 +1,154 @@
+name: Publish image
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag de release existente en main (formato vX.Y.Z)"
+        required: true
+        type: string
+
+concurrency:
+  group: publish-image-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    name: Build, publish and smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve release tag
+        id: release
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          tag="${RELEASE_TAG:-${INPUT_TAG:-}}"
+          if [ -z "$tag" ]; then
+            echo "::error::No se pudo determinar el tag de release."
+            exit 1
+          fi
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::El tag $tag no tiene formato vX.Y.Z."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout release commit
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.release.outputs.tag }}
+          fetch-depth: 0
+
+      - name: Verify tag is on main and matches package.json
+        id: version
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git fetch origin main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::El tag $TAG no apunta a un commit de main."
+            exit 1
+          fi
+          pkg_version=$(node -p "require('./package.json').version")
+          if [ "v$pkg_version" != "$TAG" ]; then
+            echo "::error::El tag $TAG no coincide con package.json (v$pkg_version)."
+            exit 1
+          fi
+          short_sha=$(git rev-parse --short=12 HEAD)
+          echo "short_sha=$short_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate project
+        run: npm run check
+
+      - name: Setup QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute image coordinates
+        id: images
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          SHORT_SHA: ${{ steps.version.outputs.short_sha }}
+        run: |
+          set -euo pipefail
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          image="ghcr.io/${owner}/throwers-app"
+          echo "runner=${image}" >> "$GITHUB_OUTPUT"
+          echo "migrate=${image}" >> "$GITHUB_OUTPUT"
+          echo "tags_runner=${image}:${TAG},${image}:sha-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "tags_migrate=${image}:${TAG}-migrate,${image}:sha-${SHORT_SHA}-migrate" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push runner
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runner
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.images.outputs.tags_runner }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.release.outputs.tag }}
+          cache-from: type=gha,scope=runner
+          cache-to: type=gha,mode=max,scope=runner
+
+      - name: Build and push migrate
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: migrate
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.images.outputs.tags_migrate }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.release.outputs.tag }}
+          cache-from: type=gha,scope=migrate
+          cache-to: type=gha,mode=max,scope=migrate
+
+      - name: Smoke test runner and migrate on amd64 and arm64
+        env:
+          SHORT_SHA: ${{ steps.version.outputs.short_sha }}
+          RUNNER_IMAGE: ${{ steps.images.outputs.runner }}
+          MIGRATE_IMAGE: ${{ steps.images.outputs.migrate }}
+        run: |
+          set -euo pipefail
+          for platform in linux/amd64 linux/arm64; do
+            echo "→ Runner smoke en $platform"
+            docker run --rm --platform "$platform" "${RUNNER_IMAGE}:sha-${SHORT_SHA}" \
+              node -e "const Database = require('better-sqlite3'); const db = new Database(':memory:'); const row = db.prepare('select 1 as ok').get(); if (row.ok !== 1) process.exit(1); db.close(); console.log('better-sqlite3 OK');"
+            echo "→ Migrate smoke en $platform"
+            docker run --rm --platform "$platform" -e DATABASE_PATH=/tmp/smoke.db \
+              "${MIGRATE_IMAGE}:sha-${SHORT_SHA}" \
+              sh -c "npm run db:migrate && npm run db:seed"
+          done
