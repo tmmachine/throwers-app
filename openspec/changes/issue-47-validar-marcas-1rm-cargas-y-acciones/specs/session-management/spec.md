@@ -1,28 +1,15 @@
-# Spec: session-management
+# Spec Delta
 
-## MODIFIED Requirements
+## ADDED Requirements
 
-### Requirement: Guardado transaccional y verificación de pertenencia
-- La actualización de una sesión SHALL ejecutarse en una única transacción SQLite y verificar pertenencia de sesión, bloques y atletas.
-- La función `saveMaxes` SHALL comparar el valor nuevo con el existente para conservar `testedAt` si no cambia y rechazar valores inválidos.
-- El sistema SHALL rechazar bloques con `loadMode = "percent"` sin 1RM del atleta y gestionar correctamente cargas sin peso externo (`weightKg = 0`).
+### Requirement: Bloques porcentuales requieren 1RM en sesiones
 
-#### Scenario: Bloque de otra sesión
-- **WHEN** se envía un `id` de bloque de lanzamiento o fuerza que no pertenece a la sesión indicada
-- **THEN** la acción rechaza el guardado y ni la sesión ni ninguno de sus bloques cambia
+Al crear o actualizar una sesión mediante `createSession` o `updateSession`, el servidor SHALL rechazar los bloques de fuerza con `loadMode = "percent"` cuando el atleta no tenga una marca 1RM registrada para ese ejercicio, de modo que no persista un bloque porcentual con `weightKg = null`.
 
-#### Scenario: Identificador de bloque duplicado
-- **WHEN** la misma lista de bloques envía dos veces el mismo `id`
-- **THEN** la acción rechaza el guardado con un error controlado sin escribir en la base de datos
+#### Scenario: Bloque porcentual sin 1RM en sesión
+- **WHEN** se intenta crear o actualizar una sesión con un bloque de fuerza en modo `percent` para un ejercicio sin 1RM registrada del atleta
+- **THEN** la acción rechaza el guardado con un error controlado sin escribir la sesión ni sus bloques
 
-#### Scenario: Error de integridad en bloque nuevo
-- **WHEN** un bloque nuevo referencia un implemento o ejercicio inexistente y la escritura falla en la base de datos
-- **THEN** se revierte la transacción completa, incluidos los cambios de metadatos y de otros bloques, y se muestra un mensaje controlado
-
-#### Scenario: Validación antes de escribir
-- **WHEN** el payload no pasa la validación Zod de sesión o de bloques
-- **THEN** la acción devuelve el primer error legible y no abre escrituras en la base de datos
-
-#### Scenario: Validación estricta en 1RM y bloques porcentuales
-- **WHEN** se guardan marcas 1RM inválidas o bloques porcentuales sin 1RM del atleta
-- **THEN** el servidor rechaza la operación sin alterar la base de datos y retorna un error controlado
+#### Scenario: Bloque porcentual con 1RM disponible
+- **WHEN** el atleta tiene 1RM registrada para el ejercicio y se crea o actualiza un bloque en modo `percent` con un porcentaje válido
+- **THEN** la acción guarda el bloque con `weightKg` calculado mediante `percentToKg` usando el 1RM del atleta

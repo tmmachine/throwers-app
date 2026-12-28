@@ -13,11 +13,11 @@ Véase `proposal.md` para la motivación. Las Server Actions actuales no validan
 - Verificar en servidor la existencia y pertenencia atleta-sesión/marca/registro antes de leer o escribir.
 - Corregir `saveMaxes` para conservar `testedAt` en marcas cuyo valor no cambia y rechazar valores inválidos.
 - Rechazar en servidor bloques `loadMode = "percent"` sin 1RM del atleta e impedirlo en la UI.
-- Mostrar "Sin carga externa" con tonelaje 0 y sin 1RM estimado de 0 kg en bloques con `weightKg = 0` o peso corporal.
+- Mostrar "Sin carga externa" con tonelaje 0 y sin 1RM estimado de 0 kg en bloques en modo `kg` con `weightKg = 0`.
 - Mostrar en la UI los errores de validación sin romper el flujo móvil.
 
 **Non-Goals:**
-- Implementar autenticación, roles o permisos (issue específica).
+- Implementar autenticación, roles o permisos (ya cubiertos por #48; este change mantiene la exigencia de sesión válida existente).
 - Rediseñar el modelo de datos o migrar de SQLite/Drizzle.
 - Cambiar la lógica de negocio de edición de sesiones ya cubierta por `session-management`.
 - Añadir un framework de tests E2E completo.
@@ -26,9 +26,9 @@ Véase `proposal.md` para la motivación. Las Server Actions actuales no validan
 
 - **Validación Zod centralizada**: Extender `src/lib/validation.ts` con esquemas reutilizables por Server Action (rangos, enums, fechas, identificadores) en lugar de validar manualmente en cada acción. Se descarta duplicar reglas entre cliente y servidor: el cliente reutiliza los esquemas y el servidor siempre revalida.
 - **Helper común de pertenencia**: Añadir un helper de servidor que compruebe que la sesión, marca, check-in o molestia existe y pertenece al `athleteId` indicado, devolviendo un resultado tipado. Se descarta confiar en el `athleteId` oculto del formulario o en validaciones solo en cliente.
-- **Comparación previa en `saveMaxes`**: Leer las marcas existentes del atleta y comparar el valor numérico antes de actualizar; solo actualizar `testedAt` cuando el valor cambia. Se descarta comparar solo por fecha o reescribir siempre `testedAt`.
-- **Bloques porcentuales sin 1RM**: Validar en servidor en `saveSession`/`updateSession` que exista 1RM para el ejercicio cuando `loadMode = "percent"`, y replicar el aviso en `workout-builder.tsx`. Se descarta permitir `weightKg = null` y corregir a posteriori.
-- **Presentación de carga sin peso externo**: Tratar `weightKg = 0` o modo kg de peso corporal como "Sin carga externa" con tonelaje 0, y omitir la estimación de 1RM cuando no hay carga externa. Se descarta mostrar 0 kg como si fuera una estimación real.
+- **Comparación previa en `saveMaxes`**: Leer las marcas existentes del atleta y comparar el valor numérico antes de actualizar; solo actualizar `testedAt` cuando el valor cambia. Se conserva el borrado con valor vacío y se rechazan valores no numéricos o `<= 0` (hoy se ignoran silenciosamente). Se descarta comparar solo por fecha o reescribir siempre `testedAt`.
+- **Bloques porcentuales sin 1RM**: Validar en servidor en `createSession`/`updateSession` que exista 1RM para el ejercicio cuando `loadMode = "percent"`, y replicar el aviso y el bloqueo en la UI de creación (`src/app/(protected)/athletes/[athleteId]/sessions/new/workout-builder.tsx`) y edición (`src/components/session-form.tsx`). Se descarta permitir `weightKg = null` y corregir a posteriori.
+- **Presentación de carga sin peso externo**: Tratar los bloques en modo `kg` con `weightKg = 0` como "Sin carga externa" con tonelaje 0, y omitir la estimación de 1RM cuando no hay carga externa. No existe un modo `bodyweight` en `LOAD_MODES`; se descarta mostrar 0 kg como si fuera una estimación real.
 - **Respuestas de error controladas**: Las Server Actions devuelven errores en español con resultados tipados; la UI los muestra sin romper el flujo móvil. Se descarta lanzar excepciones no controladas.
 
 ## Risks / Trade-offs
