@@ -2,15 +2,15 @@
 
 ## Purpose
 
-Establece las reglas de validación estricta en CI/gate para requerir un change activo de OpenSpec y prohíbe modificaciones de código en fase plan.
+Establece las reglas de validación estricta en CI/gate para requerir un change real de OpenSpec y prohíbe modificaciones de código en fase plan.
 
 ## ADDED Requirements
 
-### Requirement: Gate de CI exige change activo y válido
-El gate de CI (`scripts/ci-spec-gate.mjs` y `ci-openspec.yml`) SHALL rechazar cualquier PR de código sin un change activo no archivado en `openspec/changes/<change>/` con `proposal.md` y al menos un `specs/**/spec.md`. Las menciones en el cuerpo de la PR o los cambios solo en `archive/` SHALL considerarse insuficientes. La etiqueta `spec:skip` SHALL seguir aceptándose como excepción para cambios sin comportamiento observable.
+### Requirement: Gate de CI exige un change real
+El gate de CI (`scripts/ci-spec-gate.mjs` y `ci-openspec.yml`) SHALL rechazar cualquier PR de código sin un change activo válido en `openspec/changes/<change>/` con `proposal.md` y al menos un `specs/**/spec.md`, o un change archivado completo en la misma PR con la spec principal actualizada. Las menciones en el cuerpo de la PR SHALL considerarse insuficientes. La etiqueta `spec:skip` SHALL seguir aceptándose como excepción para cambios sin comportamiento observable.
 
-#### Scenario: PR rechazada por falta de change activo
-- **WHEN** una PR de código se abre sin un change activo en `openspec/changes/<change>/` (solo mención en texto o archivos en `archive/`)
+#### Scenario: PR rechazada por falta de change real
+- **WHEN** una PR de código se abre sin un change activo válido ni un change archivado completo en la misma PR (solo mención en texto o archivos incompletos en `archive/`)
 - **THEN** el script de gate de CI falla e impide el merge o la validación
 
 #### Scenario: Change activo sin specs
@@ -20,6 +20,17 @@ El gate de CI (`scripts/ci-spec-gate.mjs` y `ci-openspec.yml`) SHALL rechazar cu
 #### Scenario: Excepción justificada con spec:skip
 - **WHEN** una PR de código sin change activo lleva la etiqueta `spec:skip` y el cambio no afecta comportamiento observable
 - **THEN** el gate acepta la excepción
+
+### Requirement: Change archivado en la misma PR
+El gate de CI SHALL aceptar un change archivado en `openspec/changes/archive/<fecha>-issue-<num>-*/` cuando la PR incluya `proposal.md`, `design.md`, `specs/**/spec.md` y `tasks.md` junto con cambios en `openspec/specs/`. Los cambios solo en `archive/` sin actualizar la spec principal o con el conjunto de artefactos incompleto SHALL rechazarse.
+
+#### Scenario: Change archivado en la misma PR con spec principal actualizada
+- **WHEN** una PR de código incluye un change completo archivado en `openspec/changes/archive/<fecha>-issue-<num>-*/` y actualiza `openspec/specs/`
+- **THEN** el gate de CI acepta el change y permite continuar la validación
+
+#### Scenario: Change archivado incompleto o sin spec principal
+- **WHEN** una PR de código solo modifica archivos en `openspec/changes/archive/` sin actualizar `openspec/specs/` o sin el conjunto completo de artefactos del change
+- **THEN** el gate de CI falla e impide el merge o la validación
 
 ### Requirement: Restricción estricta de fase Plan en Dispatch
 El workflow de dispatch agéntico (`agent-issue-dispatch.yml`) SHALL prohibir y fallar si durante la fase `plan` se modifica cualquier archivo de producción (`src/**`, `drizzle/**`, `public/**`, `package.json`, `package-lock.json`, `next.config.*`, `tsconfig.json`, `drizzle.config.*`, `eslint.config.*`) o se crea `tasks.md`.
