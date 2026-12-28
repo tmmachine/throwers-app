@@ -4,16 +4,16 @@
 
 Véase `proposal.md` — Why. Estado actual relevante:
 
-- `package.json` incluye Next.js `16.5.1`, React `19.3.1`, Drizzle ORM, `better-sqlite3` y Zod, pero no Recharts ni ninguna librería de gráficos. `npm run check` ejecuta lint, typecheck y build.
-- `src/app/athletes/[athleteId]/page.tsx` es un Server Component `force-dynamic` con enlaces a `maxes`, `sessions/new` y detalle de sesiones; muestra el resumen semanal actual y check-in rápido, pero no tiene enlace ni vista histórica.
+- `package.json` incluye Next.js `16.5.3`, React `19.3.1`, Drizzle ORM, `better-sqlite3` y Zod `4.6.7`, pero no Recharts ni ninguna librería de gráficos. `npm run check` ejecuta lint, typecheck y build.
+- `src/app/(protected)/athletes/[athleteId]/page.tsx` es un Server Component `force-dynamic` con enlaces a `maxes`, `sessions/new` y detalle de sesiones; muestra el resumen semanal actual y check-in rápido, pero no tiene enlace ni vista histórica.
 - `src/db/schema.ts` y `src/db/queries.ts`:
   - `sessions` tiene `id`, `athleteId`, `date` (`YYYY-MM-DD`), `status` (`planificada`/`completada`/`cancelada`), con índice `(athleteId, date)`.
   - `throwBlocks` tiene `sessionId`, `implementId`, `technique`, `attempts`, `fouls`, `bestMarkM` (nullable), `rpe` (nullable), `notes` (nullable), `orderIndex`.
   - `strengthBlocks` tiene `sessionId`, `exerciseId`, `sets`, `reps`, `loadMode`, `targetPercent`, `weightKg` (nullable), `rpe`. En `createSession` (`src/app/actions.ts`) los bloques en modo porcentaje ya guardan `weightKg` resuelto con `percentToKg`; si no había 1RM, queda `null`.
   - `readinessLogs` tiene `athleteId`, `sessionId` (nullable), `date`, `energy`, `sleepQuality`, `stress`, `soreness`, con índice `(athleteId, date)`. El check-in rápido de la ficha no envía `sessionId`.
 - `src/lib/metrics.ts` expone `estimateOneRepMax(weightKg, reps)` (Epley redondeado a 0,5 kg), `blockTonnage`, `percentToKg` y formateadores `formatKg`, `formatMeters`, `formatNumber` con locale `es-ES`.
-- `src/lib/date.ts` actual usa UTC para `todayISO()`/`startOfWeekISO()`. [#45](https://github.com/tmmachine/throwers-app/issues/45) introduce `APP_TIMEZONE` (por defecto `Europe/Madrid`) y validación de fechas; [#44](https://github.com/tmmachine/throwers-app/issues/44) añade `endOfWeekISO` y corrige `getWeeklySummary` para rango lunes-domingo cerrado y solo sesiones completadas. Este change consume esas utilidades y semántica, sin duplicarlas.
-- [#48](https://github.com/tmmachine/throwers-app/issues/48) protege las rutas de datos con sesión; la nueva página debe heredar esa protección por estar bajo `/athletes/[athleteId]`. [#52](https://github.com/tmmachine/throwers-app/issues/52) es PWA/offline y no condiciona esta vista.
+- `src/lib/date.ts` ya implementa `APP_TIMEZONE` (por defecto `Europe/Madrid`), validación de fechas, `todayISO()`, `startOfWeekISO()` y `endOfWeekISO()` tras [#44](https://github.com/tmmachine/throwers-app/issues/44)/[#45](https://github.com/tmmachine/throwers-app/issues/45); `getWeeklySummary` ya aplica rango lunes-domingo cerrado y solo sesiones completadas. Este change consume esas utilidades y semántica, sin duplicarlas.
+- [#48](https://github.com/tmmachine/throwers-app/issues/48) ya está implementado: `src/proxy.ts` protege las rutas de datos y `src/app/(protected)/layout.tsx` exige sesión con `requirePageSession()`. La nueva página debe vivir bajo `src/app/(protected)/athletes/[athleteId]/analytics/page.tsx` para heredar ese layout y protección. [#52](https://github.com/tmmachine/throwers-app/issues/52) es PWA/offline y no condiciona esta vista.
 
 ## Goals / Non-Goals
 
@@ -34,7 +34,7 @@ Véase `proposal.md` — Why. Estado actual relevante:
 
 ### 1. Ruta, navegación y modelo de filtros en URL
 
-Se crea `src/app/athletes/[athleteId]/analytics/page.tsx` como Server Component `export const dynamic = "force-dynamic"`. Valida que `athleteId` sea un entero positivo, carga el atleta con `getAthlete` y devuelve `notFound()` si no existe; nunca acepta IDs de sesiones, bloques o check-ins por URL.
+Se crea `src/app/(protected)/athletes/[athleteId]/analytics/page.tsx` como Server Component `export const dynamic = "force-dynamic"`, dentro del route group `(protected)` para heredar cabecera, logout y `requirePageSession()`. Valida que `athleteId` sea un entero positivo, carga el atleta con `getAthlete` y devuelve `notFound()` si no existe; nunca acepta IDs de sesiones, bloques o check-ins por URL.
 
 La ficha del atleta añade un enlace «Análisis» en la cabecera (junto a «Marcas 1RM» y «+ Definir entrenamiento») hacia `/athletes/${athleteId}/analytics`. La página de análisis incluye un enlace «← Volver al atleta» hacia `/athletes/${athleteId}`.
 
@@ -69,7 +69,7 @@ Reglas:
 - **Periodo `all`:** incluye todo el histórico del atleta con `date <= today` sin cota inferior; para las series semanales, los cubos se generan desde el lunes de la fecha más antigua relevante (sesión completada o check-in elegible) hasta la semana actual.
 - **Cubos continuos:** en las series semanales (carga, readiness, tonelaje) se generan todas las semanas del rango, incluidas las intermedias sin datos: carga/tonelaje con `0` y medias de readiness con `null` (nunca `0`). Así las ausencias no se confunden con valores reales; si no hay ningún dato en el periodo, cada sección muestra su estado vacío.
 - **Formatos:** fechas y semanas se formatean en español (`es-ES`) con `timeZone: "UTC"` sobre la fecha de calendario. El servidor precalcula las etiquetas de eje (`dateLabel`, `weekLabel`) para evitar diferencias de hidratación; los tooltips reciben además la fecha ISO y el rango semanal. Números con `Intl.NumberFormat("es-ES")`; se reutilizan `formatKg`, `formatMeters`, `formatNumber`.
-- **Dependencia de orden:** [#44](https://github.com/tmmachine/throwers-app/issues/44) y [#45](https://github.com/tmmachine/throwers-app/issues/45) deben integrarse antes o resolver su merge conservando `APP_TIMEZONE`, `todayISO`, `startOfWeekISO` y `endOfWeekISO`. #53 no redefine estas funciones; si implementa antes, añade solo lo que falte con la misma firma acordada y sin cambiar su semántica.
+- **Dependencia de orden:** [#44](https://github.com/tmmachine/throwers-app/issues/44) y [#45](https://github.com/tmmachine/throwers-app/issues/45) ya están fusionados; #53 consume `APP_TIMEZONE`, `todayISO`, `startOfWeekISO` y `endOfWeekISO` sin redefinirlas ni cambiar su semántica.
 
 Que cuentan para cada métrica:
 
