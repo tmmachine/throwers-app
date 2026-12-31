@@ -19,7 +19,6 @@ Véase `proposal.md` para la motivación. Las Server Actions actuales no validan
 **Non-Goals:**
 - Implementar autenticación, roles o permisos (ya cubiertos por #48; este change mantiene la exigencia de sesión válida existente).
 - Rediseñar el modelo de datos o migrar de SQLite/Drizzle.
-- Cambiar la lógica de negocio de edición de sesiones ya cubierta por `session-management`.
 - Añadir un framework de tests E2E completo.
 
 ## Decisions

@@ -23,7 +23,6 @@ Las acciones de servidor, la gestión de marcas 1RM y la creación de bloques de
 
 ## Out of Scope
 
-- Edición de sesiones o bloques más allá de lo definido en `session-management` (issue específica ya cubierta).
 - Autenticación de usuarios, roles y permisos (#48 ya implementada; este change mantiene la comprobación de sesión existente).
 - Histórico de marcas 1RM más allá de conservar `testedAt` en las no modificadas.
 - PWA, analítica o rediseño completo de formularios.
@@ -31,7 +30,7 @@ Las acciones de servidor, la gestión de marcas 1RM y la creación de bloques de
 
 ## Impact
 
-- `src/app/actions.ts`: Validación Zod, comprobación de pertenencia y lógica mejorada de `saveMaxes`.
+- `src/app/(protected)/actions.ts` (y archivos de Server Actions en `src/app/(protected)` o `src/app/actions.ts` según corresponda): Validación Zod, comprobación de pertenencia y lógica mejorada de `saveMaxes`.
 - `src/lib/validation.ts` y otros helpers: Nuevos esquemas Zod reutilizables.
-- Componentes de UI (`workout-builder.tsx`, `session-form.tsx`, `maxes/page.tsx`, detalle de sesión, etc.): Prevención en cliente de bloques porcentuales sin 1RM, visualización correcta de cargas sin peso externo y muestra de errores de validación.
+- Componentes de UI (`workout-builder.tsx`, `session-form.tsx`, `maxes/page.tsx`, detalle de sesión bajo `(protected)/athletes/[athleteId]/sessions/[sessionId]`, etc.): Prevención en cliente de bloques porcentuales sin 1RM, visualización correcta de cargas sin peso externo y muestra de errores de validación.
 - Esquema de base de datos / migraciones si procede; no se prevé cambio de esquema.
