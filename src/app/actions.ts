@@ -212,6 +212,18 @@ export async function createSession(
     maxRows.map((row) => [row.exerciseId, row.oneRepMaxKg]),
   );
 
+  for (const block of plan.strengthBlocks) {
+    if (block.loadMode === "percent") {
+      const max = maxByExercise.get(block.exerciseId);
+      if (!max || max <= 0) {
+        return {
+          error:
+            "No hay 1RM registrado para el ejercicio seleccionado (necesario para modo porcentaje)",
+        };
+      }
+    }
+  }
+
   try {
     const sessionId = db.transaction((tx) => {
       const session = tx
@@ -468,9 +480,42 @@ export async function saveMaxes(formData: FormData) {
   if (!athleteId) return;
 
   const testedAt = optionalDate(formData, "testedAt") ?? todayISO();
-  const db = getDb();
+  if (testedAt === "INVALID") {
+    redirect(
+      `/athletes/${athleteId}/maxes?error=${encodeURIComponent(
+        "Fecha de test no válida",
+      )}`,
+    );
+  }
 
-  const upserts: { exerciseId: number; oneRepMaxKg: number }[] = [];
+  const db = getDb();
+  const athlete = db
+    .select({ id: athletes.id })
+    .from(athletes)
+    .where(eq(athletes.id, athleteId))
+    .get();
+  if (!athlete) {
+    redirect(`/?error=${encodeURIComponent("El atleta no existe")}`);
+  }
+
+  const existingMaxes = db
+    .select({
+      exerciseId: athleteMaxes.exerciseId,
+      oneRepMaxKg: athleteMaxes.oneRepMaxKg,
+      testedAt: athleteMaxes.testedAt,
+    })
+    .from(athleteMaxes)
+    .where(eq(athleteMaxes.athleteId, athleteId))
+    .all();
+  const existingMap = new Map(
+    existingMaxes.map((row) => [row.exerciseId, row]),
+  );
+
+  const upserts: {
+    exerciseId: number;
+    oneRepMaxKg: number;
+    testedAt: string;
+  }[] = [];
   const deletes: number[] = [];
 
   for (const [key, rawValue] of formData.entries()) {
@@ -479,12 +524,23 @@ export async function saveMaxes(formData: FormData) {
     if (!Number.isInteger(exerciseId)) continue;
     const normalized = rawValue.trim().replace(",", ".");
     if (normalized === "") {
-      deletes.push(exerciseId);
+      if (existingMap.has(exerciseId)) {
+        deletes.push(exerciseId);
+      }
       continue;
     }
     const value = Number(normalized);
-    if (Number.isFinite(value) && value > 0) {
-      upserts.push({ exerciseId, oneRepMaxKg: value });
+    if (!Number.isFinite(value) || value <= 0 || value > 600) {
+      redirect(
+        `/athletes/${athleteId}/maxes?error=${encodeURIComponent(
+          "Los valores de 1RM deben ser números positivos mayores que 0 (máx 600 kg)",
+        )}`,
+      );
+    }
+
+    const existing = existingMap.get(exerciseId);
+    if (!existing || existing.oneRepMaxKg !== value) {
+      upserts.push({ exerciseId, oneRepMaxKg: value, testedAt });
     }
   }
 
@@ -505,14 +561,14 @@ export async function saveMaxes(formData: FormData) {
           athleteId,
           exerciseId: row.exerciseId,
           oneRepMaxKg: row.oneRepMaxKg,
-          testedAt,
+          testedAt: row.testedAt,
           updatedAt: new Date(),
         })
         .onConflictDoUpdate({
           target: [athleteMaxes.athleteId, athleteMaxes.exerciseId],
           set: {
             oneRepMaxKg: row.oneRepMaxKg,
-            testedAt,
+            testedAt: row.testedAt,
             updatedAt: new Date(),
           },
         })
@@ -521,8 +577,7 @@ export async function saveMaxes(formData: FormData) {
   });
 
   refreshAthlete(athleteId);
-  revalidatePath(`/athletes/${athleteId}/maxes`);
-  revalidatePath(`/athletes/${athleteId}/sessions/new`);
+  redirect(`/athletes/${athleteId}/maxes?success=1`);
 }
 
 export async function updateSession(
@@ -609,6 +664,18 @@ export async function updateSession(
   const maxByExercise = new Map(
     maxRows.map((row) => [row.exerciseId, row.oneRepMaxKg]),
   );
+
+  for (const block of payload.strengthBlocks) {
+    if (block.loadMode === "percent") {
+      const max = maxByExercise.get(block.exerciseId);
+      if (!max || max <= 0) {
+        return {
+          error:
+            "No hay 1RM registrado para el ejercicio seleccionado (necesario para modo porcentaje)",
+        };
+      }
+    }
+  }
 
   try {
     db.transaction((tx) => {
