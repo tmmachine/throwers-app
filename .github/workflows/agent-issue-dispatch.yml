@@ -215,130 +215,17 @@ jobs:
           set -euo pipefail
           echo "Sincronizando rama $BRANCH con origin/develop..."
           git fetch origin develop
-          echo "original-sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "original_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           if ! git rebase origin/develop; then
             echo "¡Conflicto de rebase detectado en la rama $BRANCH!"
             git rebase --abort
-            echo "needs-resolution=true" >> "$GITHUB_OUTPUT"
+            echo "needs_resolution=true" >> "$GITHUB_OUTPUT"
             echo "Rebase con conflictos detectados; se intentará resolución automática con OpenCode."
           else
             git push origin "$BRANCH" --force-with-lease
-            echo "needs-resolution=false" >> "$GITHUB_OUTPUT"
+            echo "needs_resolution=false" >> "$GITHUB_OUTPUT"
             echo "Rama $BRANCH rebasada y publicada correctamente sobre origin/develop."
           fi
-
-      - name: Resolve rebase conflicts with OpenCode
-        if: steps.phase.outputs.phase != 'plan' && steps.checkout-branch.outputs.branch != '' && steps.rebase.outputs.needs-resolution == 'true'
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'google/gemini-flash-lite-latest' }}
-          ISSUE_NUMBER: ${{ steps.issue.outputs.number }}
-          BRANCH: ${{ steps.checkout-branch.outputs.branch }}
-          ORIGINAL_SHA: ${{ steps.rebase.outputs.original-sha }}
-        run: |
-          set -euo pipefail
-          echo "Iniciando intento de resolución automática de conflictos con OpenCode..."
-          
-          # Restaurar el SHA original antes de reintentar el rebase en modo interactivo/ficheros
-          git reset --hard "$ORIGINAL_SHA"
-          git fetch origin develop
-          
-          # Ejecutar rebase que se detendrá en los conflictos
-          set +e
-          GIT_EDITOR=true GIT_SEQUENCE_EDITOR=true git rebase origin/develop
-          rebase_status=$?
-          set -e
-          
-          conflicts=$(git diff --name-only --diff-filter=U || true)
-          echo "Archivos en conflicto detectados:"
-          echo "$conflicts"
-          
-          prompt_file=$(mktemp)
-          cat <<EOF > "$prompt_file"
-          Tienes una tarea estricta de resolución de conflictos de git tras un rebase sobre origin/develop en la rama de la issue #${ISSUE_NUMBER}.
-          
-          Archivos en conflicto actuales:
-          ${conflicts}
-          
-          Instrucciones obligatorias:
-          1. Resuelve todos los marcadores de conflicto (<<<<<<<, =======, >>>>>>>) en los archivos afectados.
-          2. No descartes arbitrariamente los cambios de develop ni los de la rama de la issue; integra correctamente la semántica de ambos lados según el contexto del proyecto.
-          3. Una vez resueltos los conflictos en cada archivo, ejecuta 'git add <archivo>' para marcarlos como resueltos.
-          4. No hagas commit ni push; el workflow se encarga de continuar el rebase, validar y publicar.
-          5. No modifiques ningún otro archivo ni realices tareas ajenas a la resolución de conflictos.
-          EOF
-          
-          prompt=$(cat "$prompt_file")
-          rm -f "$prompt_file"
-          
-          echo "Lanzando OpenCode para resolver conflictos..."
-          set +e
-          opencode run --standalone --auto --model "$OPENCODE_MODEL" "$prompt" 2>&1 | tee /tmp/opencode-conflict-resolution.log
-          oc_status=${PIPESTATUS[0]}
-          set -e
-          
-          echo "Continuando rebase de git..."
-          set +e
-          git rebase --continue
-          continue_status=$?
-          set -e
-          
-          # Validaciones obligatorias
-          validation_failed=false
-          
-          if [ "$oc_status" != "0" ] || [ "$continue_status" != "0" ]; then
-            echo "::error::La resolución de OpenCode o git rebase --continue falló."
-            validation_failed=true
-          fi
-          
-          if [ -n "$(git status --porcelain | grep -v '^[ M]')" ] || [ -n "$(git diff --diff-filter=U --name-only)" ]; then
-            echo "::error::Quedan archivos sin resolver o el árbol no está limpio."
-            validation_failed=true
-          fi
-          
-          echo "Ejecutando validaciones obligatorias del proyecto..."
-          export POST_EDIT_MODE=ci
-          if ! ./scripts/post-edit-hook.sh; then
-            echo "::error::El hook post-edición falló tras la resolución."
-            validation_failed=true
-          fi
-          
-          if ! npm run check; then
-            echo "::error::npm run check falló tras la resolución."
-            validation_failed=true
-          fi
-          
-          if ! npx @fission-ai/openspec@2.4.1 validate --all --strict; then
-            echo "::error::Validación estricta de OpenSpec falló tras la resolución."
-            validation_failed=true
-          fi
-          
-          if [ "$validation_failed" = "true" ]; then
-            echo "::error::La resolución automática no superó todas las validaciones. Aplicando rollback estricto..."
-            git rebase --abort || true
-            git reset --hard "$ORIGINAL_SHA"
-            git clean -fd
-            
-            gh issue comment "$ISSUE_NUMBER" --body "### Resolución automática de rebase fallida
-
-          El intento de resolución automática con OpenCode para la rama \`$BRANCH\` no superó las validaciones del proyecto (archivos en conflicto: \`$conflicts\`). 
-
-          Se ha aplicado un rollback estricto y la rama remota no ha sido modificada. Por favor, resuelve los conflictos localmente." || true
-            exit 1
-          fi
-          
-          git push origin "$BRANCH" --force-with-lease
-          echo "Resolución de rebase superó todas las validaciones y fue publicada correctamente."
-          
-          gh issue comment "$ISSUE_NUMBER" --body "### Resolución automática de rebase exitosa
-
-          Se detectaron conflictos de rebase en los siguientes archivos:
-          \`\`\`
-          $conflicts
-          \`\`\`
-
-          OpenCode resolvió los conflictos automáticamente y el resultado superó todas las validaciones obligatorias (\`post-edit-hook\`, \`npm run check\`, \`openspec validate\`). La rama \`$BRANCH\` ha sido actualizada y publicada." || true
 
       - name: Download Spec Review feedback for fix phase
         if: steps.phase.outputs.phase == 'fix'
@@ -379,6 +266,147 @@ jobs:
           git config user.name "opencode[bot]"
           git config user.email "opencode[bot]@users.noreply.github.com"
           gh auth setup-git
+
+      - name: Resolve rebase conflicts with OpenCode
+        id: resolve-rebase
+        if: steps.phase.outputs.phase != 'plan' && steps.checkout-branch.outputs.branch != '' && steps.rebase.outputs.needs_resolution == 'true'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'google/gemini-flash-lite-latest' }}
+          ISSUE_NUMBER: ${{ steps.issue.outputs.number }}
+          BRANCH: ${{ steps.checkout-branch.outputs.branch }}
+          ORIGINAL_SHA: ${{ steps.rebase.outputs.original_sha }}
+        run: |
+          set -euo pipefail
+          echo "Iniciando intento de resolución automática de conflictos con OpenCode..."
+
+          git reset --hard "$ORIGINAL_SHA"
+          git fetch origin develop
+
+          set +e
+          GIT_EDITOR=true GIT_SEQUENCE_EDITOR=true git rebase origin/develop
+          rebase_status=$?
+          set -e
+
+          conflicts=$(git diff --name-only --diff-filter=U || true)
+          printf '%s\n' "$conflicts" > /tmp/rebase-resolution-conflicts.txt
+          echo "Archivos en conflicto detectados:"
+          echo "$conflicts"
+
+          prompt_file=$(mktemp)
+          cat <<EOF > "$prompt_file"
+          Tienes una tarea estricta de resolución de conflictos de git tras un rebase sobre origin/develop en la rama de la issue #${ISSUE_NUMBER}.
+
+          Archivos en conflicto actuales:
+          ${conflicts}
+
+          Instrucciones obligatorias:
+          1. Resuelve todos los marcadores de conflicto (<<<<<<<, =======, >>>>>>>) en los archivos afectados.
+          2. No descartes arbitrariamente los cambios de develop ni los de la rama de la issue; integra correctamente la semántica de ambos lados según el contexto del proyecto.
+          3. Prohibido usar git rebase -X ours, git rebase -X theirs, git checkout --ours o git checkout --theirs para descartar un lado.
+          4. Una vez resueltos los conflictos en cada archivo, ejecuta 'git add <archivo>' para marcarlos como resueltos.
+          5. No hagas commit ni push; el workflow se encarga de continuar el rebase, validar y publicar.
+          6. No modifiques ningún otro archivo ni realices tareas ajenas a la resolución de conflictos.
+          EOF
+
+          prompt=$(cat "$prompt_file")
+          rm -f "$prompt_file"
+
+          echo "Lanzando OpenCode para resolver conflictos..."
+          set +e
+          opencode run --standalone --auto --model "$OPENCODE_MODEL" "$prompt" 2>&1 | tee /tmp/opencode-conflict-resolution.log
+          oc_status=${PIPESTATUS[0]}
+          set -e
+
+          fail_reason=""
+          if [ "$rebase_status" = "0" ]; then
+            fail_reason="El rebase no se detuvo en conflictos como se esperaba."
+          elif [ "$oc_status" != "0" ]; then
+            fail_reason="OpenCode terminó con código $oc_status."
+          else
+            echo "Continuando rebase de git..."
+            set +e
+            GIT_EDITOR=true GIT_SEQUENCE_EDITOR=true git rebase --continue
+            continue_status=$?
+            set -e
+            if [ "$continue_status" != "0" ]; then
+              fail_reason="git rebase --continue falló con código $continue_status."
+            elif [ -d "$(git rev-parse --git-path rebase-merge)" ] || [ -d "$(git rev-parse --git-path rebase-apply)" ]; then
+              fail_reason="El rebase sigue en curso tras intentar continuar."
+            elif [ -n "$(git diff --diff-filter=U --name-only)" ]; then
+              fail_reason="Quedan archivos sin resolver tras el rebase."
+            elif [ -n "$(git status --porcelain)" ]; then
+              fail_reason="El árbol de trabajo no está limpio tras el rebase."
+            fi
+          fi
+
+          if [ -z "$fail_reason" ]; then
+            echo "Ejecutando validaciones obligatorias del proyecto..."
+            export POST_EDIT_MODE=ci
+            if ! ./scripts/post-edit-hook.sh; then
+              fail_reason="El hook post-edición falló tras la resolución."
+            elif ! npm run check; then
+              fail_reason="npm run check falló tras la resolución."
+            elif ! npx @fission-ai/openspec@2.4.1 validate --all --strict; then
+              fail_reason="La validación estricta de OpenSpec falló tras la resolución."
+            fi
+          fi
+
+          if [ -n "$fail_reason" ]; then
+            echo "::error::$fail_reason Aplicando rollback estricto..."
+            git rebase --abort >/dev/null 2>&1 || true
+            git reset --hard "$ORIGINAL_SHA" >/dev/null
+            git clean -fd >/dev/null
+            echo "failure" > /tmp/rebase-resolution-status.txt
+            printf '%s\n' "$fail_reason" > /tmp/rebase-resolution-reason.txt
+            exit 0
+          fi
+
+          if ! git push origin "$BRANCH" --force-with-lease; then
+            git reset --hard "$ORIGINAL_SHA" >/dev/null
+            echo "failure" > /tmp/rebase-resolution-status.txt
+            printf '%s\n' "El push con --force-with-lease falló; no se reintenta automáticamente." > /tmp/rebase-resolution-reason.txt
+            exit 0
+          fi
+
+          echo "success" > /tmp/rebase-resolution-status.txt
+          echo "Resolución de rebase superó todas las validaciones y fue publicada correctamente."
+
+      - name: Comment rebase resolution result
+        if: always() && steps.phase.outputs.phase != 'plan' && steps.checkout-branch.outputs.branch != '' && steps.rebase.outputs.needs_resolution == 'true' && steps.resolve-rebase.outcome != 'skipped'
+        env:
+          GH_TOKEN: ${{ secrets.AGENT_PAT != '' && secrets.AGENT_PAT || github.token }}
+          ISSUE_NUMBER: ${{ steps.issue.outputs.number }}
+          BRANCH: ${{ steps.checkout-branch.outputs.branch }}
+        run: |
+          set -euo pipefail
+          status=$(cat /tmp/rebase-resolution-status.txt 2>/dev/null || echo failure)
+          conflicts=$(cat /tmp/rebase-resolution-conflicts.txt 2>/dev/null || true)
+          reason=$(cat /tmp/rebase-resolution-reason.txt 2>/dev/null || echo "Error inesperado durante la resolución automática.")
+          if [ "$status" = "success" ]; then
+            gh issue comment "$ISSUE_NUMBER" --body "### Resolución automática de rebase exitosa
+
+          Se detectaron conflictos de rebase en los siguientes archivos:
+          \`\`\`
+          $conflicts
+          \`\`\`
+
+          OpenCode resolvió los conflictos automáticamente y el resultado superó todas las validaciones obligatorias (\`post-edit-hook\`, \`npm run check\`, \`openspec validate\`). La rama \`$BRANCH\` ha sido actualizada y publicada con \`--force-with-lease\`." || true
+          else
+            gh issue comment "$ISSUE_NUMBER" --body "### Resolución automática de rebase fallida
+
+          El intento de resolución automática con OpenCode para la rama \`$BRANCH\` no pudo completarse.
+
+          **Motivo:** $reason
+          **Archivos en conflicto:**
+          \`\`\`
+          $conflicts
+          \`\`\`
+
+          Se ha aplicado un rollback estricto y la rama remota no ha sido modificada. Resuelve los conflictos localmente, actualiza la rama y reintenta la fase." || true
+            exit 1
+          fi
 
       - name: Run OpenCode
         id: agent
