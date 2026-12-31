@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change issue-47-validar-marcas-1rm-cargas-y-acciones. Update Purpose after archive.
+Define y garantiza la validación estricta de entradas mediante Zod, la verificación de pertenencia de datos entre atletas y recursos, la preservación de fechas de test en marcas 1RM, la exigencia de 1RM para bloques porcentuales y la correcta presentación de cargas externas nulas o cero.
 
 ## Requirements
 
