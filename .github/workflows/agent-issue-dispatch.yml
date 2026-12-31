@@ -187,6 +187,7 @@ jobs:
           echo "ok=true" >> "$GITHUB_OUTPUT"
 
       - name: Checkout existing issue branch
+        id: checkout-branch
         if: steps.phase.outputs.phase != 'plan'
         env:
           ISSUE_NUMBER: ${{ steps.issue.outputs.number }}
@@ -196,10 +197,39 @@ jobs:
           if [ -n "$branch" ]; then
             git fetch origin "$branch"
             git switch -c "$branch" --track "origin/$branch"
+            echo "branch=$branch" >> "$GITHUB_OUTPUT"
             echo "Rama de trabajo: $branch"
           else
+            echo "branch=" >> "$GITHUB_OUTPUT"
             echo "::warning::No hay rama feature/fix para la issue #${ISSUE_NUMBER}; el agente la creará desde develop."
           fi
+
+      - name: Rebase issue branch onto develop
+        if: steps.phase.outputs.phase != 'plan' && steps.checkout-branch.outputs.branch != ''
+        env:
+          GH_TOKEN: ${{ secrets.AGENT_PAT != '' && secrets.AGENT_PAT || github.token }}
+          ISSUE_NUMBER: ${{ steps.issue.outputs.number }}
+          BRANCH: ${{ steps.checkout-branch.outputs.branch }}
+        run: |
+          set -euo pipefail
+          echo "Sincronizando rama $BRANCH con origin/develop..."
+          git fetch origin develop
+          if ! git rebase origin/develop; then
+            echo "¡Conflicto de rebase detectado en la rama $BRANCH!"
+            conflicts=$(git diff --name-only --diff-filter=U || true)
+            git rebase --abort
+            gh issue comment "$ISSUE_NUMBER" --body "### Rebase automático interrumpido
+
+          El rebase de la rama \`$BRANCH\` sobre \`origin/develop\` ha fallado debido a conflictos en los siguientes archivos:
+          \`\`\`
+          $conflicts
+          \`\`\`
+
+          La ejecución se ha detenido antes de iniciar el agente. Por favor, resuelve los conflictos localmente en tu rama antes de reintentar." || true
+            exit 1
+          fi
+          git push origin "$BRANCH" --force-with-lease
+          echo "Rama $BRANCH rebasada y publicada correctamente sobre origin/develop."
 
       - name: Download Spec Review feedback for fix phase
         if: steps.phase.outputs.phase == 'fix'

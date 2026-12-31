@@ -26,6 +26,10 @@ Nunca auto-apruebes una propuesta ni pases a la Fase 2, 3 o 4 si la fase indicad
 - No commitees secretos, `.env`, `data/*.db` ni artefactos de build.
 - Ejecuta `./scripts/post-edit-hook.sh` tras cada edición de código y no marques una tarea como completada si falla.
 
+## Sincronización de rama (Rebase automático)
+
+En las fases no-plan de `Agent dispatch` (`approve`, `implement`, `fix`), si existe una rama `feature/issue-<num>-*` o `fix/issue-<num>-*`, el workflow la actualiza automáticamente rebasándola sobre `origin/develop` antes de iniciar OpenCode y publicándola con `git push --force-with-lease`. Si se producen conflictos, el rebase se aborta, se comenta en la issue con los archivos afectados y se detiene la ejecución de forma segura sin tocar la rama remota. La fase `plan` no rebasa ramas existentes.
+
 ## Fase 1 — Intake desde la issue
 
 1. Lee la issue y comprueba que está abierta y etiquetada:
