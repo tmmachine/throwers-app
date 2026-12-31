@@ -24,6 +24,7 @@ export function blockTonnage(
 
 export function formatKg(value: number | null | undefined): string {
   if (value === null || value === undefined) return "—";
+  if (value === 0) return "Sin carga externa";
   return `${new Intl.NumberFormat("es-ES", {
     maximumFractionDigits: 2,
   }).format(value)} kg`;

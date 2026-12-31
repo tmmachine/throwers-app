@@ -280,6 +280,18 @@ export function SessionForm({
       return;
     }
 
+    for (const row of strengthRows) {
+      if (row.loadMode === "percent") {
+        const max = maxByExercise.get(Number(row.exerciseId));
+        if (!max || max <= 0) {
+          setError(
+            "El ejercicio seleccionado no tiene 1RM registrado. Añade el 1RM en Marcas antes de usar modo porcentaje.",
+          );
+          return;
+        }
+      }
+    }
+
     startTransition(async () => {
       if (isEditing && sessionId !== undefined) {
         const payload: SessionUpdateInput = {

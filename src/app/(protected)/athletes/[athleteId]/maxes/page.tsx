@@ -20,11 +20,14 @@ export const dynamic = "force-dynamic";
 
 export default async function MaxesPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ athleteId: string }>;
+  searchParams: Promise<{ error?: string; success?: string }>;
 }) {
   await requirePageSession();
   const { athleteId: rawId } = await params;
+  const { error, success } = await searchParams;
   const athleteId = Number(rawId);
   if (!Number.isInteger(athleteId)) notFound();
 
@@ -51,6 +54,16 @@ export default async function MaxesPage({
 
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-8">
+      {error ? (
+        <div className="mb-6 rounded-xl border border-red-900/50 bg-red-950/40 p-4 text-sm text-red-200">
+          {error}
+        </div>
+      ) : null}
+      {success ? (
+        <div className="mb-6 rounded-xl border border-emerald-900/50 bg-emerald-950/40 p-4 text-sm text-emerald-200">
+          Marcas guardadas correctamente.
+        </div>
+      ) : null}
       <div className="mb-8 flex flex-wrap items-start justify-between gap-3">
         <div>
           <Link
