@@ -1,8 +1,10 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { z } from "zod";
 import { getDb } from "@/db";
 import {
   athleteMaxes,
@@ -13,12 +15,30 @@ import {
   strengthBlocks,
   throwBlocks,
 } from "@/db/schema";
-import { todayISO } from "@/lib/date";
+import { isValidISODate, todayISO } from "@/lib/date";
+import {
+  clearSessionCookieOptions,
+  createSessionToken,
+  getAuthConfig,
+  SESSION_COOKIE_NAME,
+  sessionCookieOptions,
+  verifyCredentials,
+} from "@/lib/auth";
+import { requireActionSession } from "@/lib/auth-guards";
+import {
+  checkLoginRateLimit,
+  clearLoginAttempts,
+  getClientIp,
+  recordLoginFailure,
+  sleep,
+} from "@/lib/auth-rate-limit";
 import { percentToKg } from "@/lib/metrics";
 import {
   athleteInputSchema,
   sessionPlanSchema,
+  sessionUpdateSchema,
   type SessionPlanInput,
+  type SessionUpdateInput,
 } from "@/lib/validation";
 import type { BODY_AREAS, NIGGLE_KINDS, SIDES } from "@/lib/constants";
 
@@ -50,15 +70,82 @@ function intOrNull(formData: FormData, key: string): number | null {
 
 function optionalDate(formData: FormData, key: string): string | null {
   const value = text(formData, key);
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
+  if (value === "") return null;
+  return isValidISODate(value) ? value : "INVALID";
 }
+
+const GENERIC_LOGIN_ERROR = "No se pudo iniciar sesión";
+const loginFormSchema = z.object({
+  username: z.string().trim().min(1).max(200),
+  password: z.string().min(1).max(200),
+});
 
 function refreshAthlete(athleteId: number) {
   revalidatePath("/");
   revalidatePath(`/athletes/${athleteId}`);
 }
 
+async function requireFormSession(): Promise<void> {
+  if (!(await requireActionSession())) redirect("/login");
+}
+
+export async function login(
+  _prevState: { error: string | null },
+  formData: FormData,
+): Promise<{ error: string | null }> {
+  const rawPassword = formData.get("password");
+  const parsed = loginFormSchema.safeParse({
+    username: text(formData, "username"),
+    password: typeof rawPassword === "string" ? rawPassword : "",
+  });
+  if (!parsed.success) {
+    return { error: GENERIC_LOGIN_ERROR };
+  }
+
+  const requestHeaders = await headers();
+  const ip = getClientIp(requestHeaders);
+  const rateLimit = checkLoginRateLimit(ip);
+  if (!rateLimit.allowed) {
+    return { error: GENERIC_LOGIN_ERROR };
+  }
+  if (rateLimit.delayMs > 0) {
+    await sleep(rateLimit.delayMs);
+  }
+
+  const configResult = getAuthConfig();
+  if (configResult.status !== "ok") {
+    recordLoginFailure(ip);
+    return { error: GENERIC_LOGIN_ERROR };
+  }
+
+  const valid = verifyCredentials(
+    parsed.data.username,
+    parsed.data.password,
+    configResult.config,
+  );
+  if (!valid) {
+    recordLoginFailure(ip);
+    return { error: GENERIC_LOGIN_ERROR };
+  }
+
+  clearLoginAttempts(ip);
+  const token = createSessionToken(
+    configResult.config.username,
+    configResult.config.secret,
+  );
+  const cookieStore = await cookies();
+  cookieStore.set(SESSION_COOKIE_NAME, token, sessionCookieOptions());
+  redirect("/");
+}
+
+export async function logout(): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.set(SESSION_COOKIE_NAME, "", clearSessionCookieOptions());
+  redirect("/login");
+}
+
 export async function createAthlete(formData: FormData) {
+  await requireFormSession();
   const bodyWeight = numberOrNull(formData, "bodyWeightKg");
   const parsed = athleteInputSchema.safeParse({
     name: text(formData, "name"),
@@ -92,6 +179,9 @@ export async function createAthlete(formData: FormData) {
 export async function createSession(
   input: SessionPlanInput,
 ): Promise<{ error: string } | void> {
+  if (!(await requireActionSession())) {
+    return { error: "Sesión no válida o caducada" };
+  }
   const parsed = sessionPlanSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -218,6 +308,7 @@ export async function createSession(
 }
 
 export async function markSessionCompleted(formData: FormData) {
+  await requireFormSession();
   const athleteId = intOrNull(formData, "athleteId");
   const sessionId = intOrNull(formData, "sessionId");
   if (!athleteId || !sessionId) return;
@@ -235,6 +326,7 @@ export async function markSessionCompleted(formData: FormData) {
 }
 
 export async function deleteSession(formData: FormData) {
+  await requireFormSession();
   const athleteId = intOrNull(formData, "athleteId");
   const sessionId = intOrNull(formData, "sessionId");
   if (!athleteId || !sessionId) return;
@@ -251,15 +343,20 @@ export async function deleteSession(formData: FormData) {
 }
 
 export async function saveReadiness(formData: FormData) {
+  await requireFormSession();
   const athleteId = intOrNull(formData, "athleteId");
   const sessionId = intOrNull(formData, "sessionId");
   const energy = intOrNull(formData, "energy");
   if (!athleteId || energy === null) return;
 
+  const parsedDate = optionalDate(formData, "date");
+  if (parsedDate === "INVALID") return;
+  const dateValue = parsedDate ?? todayISO();
+
   const values = {
     athleteId,
     sessionId,
-    date: optionalDate(formData, "date") ?? todayISO(),
+    date: dateValue,
     sleepHours: numberOrNull(formData, "sleepHours"),
     sleepQuality: intOrNull(formData, "sleepQuality"),
     energy,
@@ -288,7 +385,22 @@ export async function saveReadiness(formData: FormData) {
       })
       .run();
   } else {
-    db.insert(readinessLogs).values(values).run();
+    db.insert(readinessLogs)
+      .values(values)
+      .onConflictDoUpdate({
+        target: [readinessLogs.athleteId, readinessLogs.date],
+        targetWhere: sql`${readinessLogs.sessionId} is null`,
+        set: {
+          sleepHours: values.sleepHours,
+          sleepQuality: values.sleepQuality,
+          energy: values.energy,
+          stress: values.stress,
+          soreness: values.soreness,
+          bodyWeightKg: values.bodyWeightKg,
+          notes: values.notes,
+        },
+      })
+      .run();
   }
 
   refreshAthlete(athleteId);
@@ -298,6 +410,7 @@ export async function saveReadiness(formData: FormData) {
 }
 
 export async function addNiggle(formData: FormData) {
+  await requireFormSession();
   const athleteId = intOrNull(formData, "athleteId");
   const sessionId = intOrNull(formData, "sessionId");
   const severity = intOrNull(formData, "severity");
@@ -329,6 +442,7 @@ export async function addNiggle(formData: FormData) {
 }
 
 export async function resolveNiggle(formData: FormData) {
+  await requireFormSession();
   const id = intOrNull(formData, "id");
   const athleteId = intOrNull(formData, "athleteId");
   const sessionId = intOrNull(formData, "sessionId");
@@ -349,6 +463,7 @@ export async function resolveNiggle(formData: FormData) {
 }
 
 export async function saveMaxes(formData: FormData) {
+  await requireFormSession();
   const athleteId = intOrNull(formData, "athleteId");
   if (!athleteId) return;
 
@@ -408,4 +523,252 @@ export async function saveMaxes(formData: FormData) {
   refreshAthlete(athleteId);
   revalidatePath(`/athletes/${athleteId}/maxes`);
   revalidatePath(`/athletes/${athleteId}/sessions/new`);
+}
+
+export async function updateSession(
+  input: SessionUpdateInput,
+): Promise<{ error: string } | void> {
+  if (!(await requireActionSession())) {
+    return { error: "Sesión no válida o caducada" };
+  }
+  const parsed = sessionUpdateSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      error:
+        parsed.error.issues[0]?.message ?? "No se pudieron validar los cambios",
+    };
+  }
+
+  const payload = parsed.data;
+  const db = getDb();
+
+  const sessionRow = db
+    .select({ id: sessions.id, athleteId: sessions.athleteId })
+    .from(sessions)
+    .where(
+      and(
+        eq(sessions.id, payload.sessionId),
+        eq(sessions.athleteId, payload.athleteId),
+      ),
+    )
+    .get();
+
+  if (!sessionRow) {
+    return { error: "La sesión no existe o no pertenece al atleta" };
+  }
+
+  // Comprobar que los IDs de bloque especificados pertenecen realmente a esta sesión
+  const existingThrows = db
+    .select({ id: throwBlocks.id })
+    .from(throwBlocks)
+    .where(eq(throwBlocks.sessionId, payload.sessionId))
+    .all();
+  const existingThrowIds = new Set(existingThrows.map((row) => row.id));
+
+  const existingStrengths = db
+    .select({ id: strengthBlocks.id })
+    .from(strengthBlocks)
+    .where(eq(strengthBlocks.sessionId, payload.sessionId))
+    .all();
+  const existingStrengthIds = new Set(existingStrengths.map((row) => row.id));
+
+  const throwIdsInPayload = new Set<number>();
+  for (const block of payload.throwBlocks) {
+    if (block.id !== undefined) {
+      if (!existingThrowIds.has(block.id)) {
+        return { error: "Uno de los bloques de lanzamiento no pertenece a esta sesión" };
+      }
+      if (throwIdsInPayload.has(block.id)) {
+        return { error: "Identificadores de bloques de lanzamiento duplicados" };
+      }
+      throwIdsInPayload.add(block.id);
+    }
+  }
+
+  const strengthIdsInPayload = new Set<number>();
+  for (const block of payload.strengthBlocks) {
+    if (block.id !== undefined) {
+      if (!existingStrengthIds.has(block.id)) {
+        return { error: "Uno de los bloques de fuerza no pertenece a esta sesión" };
+      }
+      if (strengthIdsInPayload.has(block.id)) {
+        return { error: "Identificadores de bloques de fuerza duplicados" };
+      }
+      strengthIdsInPayload.add(block.id);
+    }
+  }
+
+  const maxRows = db
+    .select({
+      exerciseId: athleteMaxes.exerciseId,
+      oneRepMaxKg: athleteMaxes.oneRepMaxKg,
+    })
+    .from(athleteMaxes)
+    .where(eq(athleteMaxes.athleteId, payload.athleteId))
+    .all();
+  const maxByExercise = new Map(
+    maxRows.map((row) => [row.exerciseId, row.oneRepMaxKg]),
+  );
+
+  try {
+    db.transaction((tx) => {
+      // 1. Actualizar metadatos de la sesión
+      tx.update(sessions)
+        .set({
+          date: payload.date,
+          type: payload.type,
+          phase: payload.phase ?? null,
+          week: payload.week ?? null,
+          location: payload.location ?? null,
+          focus: payload.focus ?? null,
+          notes: payload.notes ?? null,
+          updatedAt: new Date(),
+        })
+        .where(eq(sessions.id, payload.sessionId))
+        .run();
+
+      // 2. Procesar bloques de lanzamiento (actualizar existentes, insertar nuevos, eliminar ausentes)
+      const throwIdsToKeep = new Set(
+        payload.throwBlocks
+          .map((b) => b.id)
+          .filter((id): id is number => id !== undefined),
+      );
+
+      for (const existingId of existingThrowIds) {
+        if (!throwIdsToKeep.has(existingId)) {
+          tx.delete(throwBlocks)
+            .where(
+              and(
+                eq(throwBlocks.id, existingId),
+                eq(throwBlocks.sessionId, payload.sessionId),
+              ),
+            )
+            .run();
+        }
+      }
+
+      payload.throwBlocks.forEach((block, index) => {
+        if (block.id !== undefined) {
+          tx.update(throwBlocks)
+            .set({
+              implementId: block.implementId,
+              technique: block.technique,
+              attempts: block.attempts,
+              fouls: block.fouls ?? 0,
+              bestMarkM: block.bestMarkM ?? null,
+              rpe: block.rpe ?? null,
+              notes: block.notes ?? null,
+              orderIndex: index,
+            })
+            .where(
+              and(
+                eq(throwBlocks.id, block.id),
+                eq(throwBlocks.sessionId, payload.sessionId),
+              ),
+            )
+            .run();
+        } else {
+          tx.insert(throwBlocks)
+            .values({
+              sessionId: payload.sessionId,
+              implementId: block.implementId,
+              technique: block.technique,
+              attempts: block.attempts,
+              fouls: block.fouls ?? 0,
+              bestMarkM: block.bestMarkM ?? null,
+              rpe: block.rpe ?? null,
+              notes: block.notes ?? null,
+              orderIndex: index,
+            })
+            .run();
+        }
+      });
+
+      // 3. Procesar bloques de fuerza (actualizar existentes, insertar nuevos, eliminar ausentes)
+      const strengthIdsToKeep = new Set(
+        payload.strengthBlocks
+          .map((b) => b.id)
+          .filter((id): id is number => id !== undefined),
+      );
+
+      for (const existingId of existingStrengthIds) {
+        if (!strengthIdsToKeep.has(existingId)) {
+          tx.delete(strengthBlocks)
+            .where(
+              and(
+                eq(strengthBlocks.id, existingId),
+                eq(strengthBlocks.sessionId, payload.sessionId),
+              ),
+            )
+            .run();
+        }
+      }
+
+      payload.strengthBlocks.forEach((block, index) => {
+        const max = maxByExercise.get(block.exerciseId);
+        const percentWeight =
+          block.loadMode === "percent" &&
+          block.targetPercent !== null &&
+          block.targetPercent !== undefined &&
+          max
+            ? percentToKg(block.targetPercent, max)
+            : null;
+
+        const values = {
+          exerciseId: block.exerciseId,
+          sets: block.sets,
+          reps: block.reps,
+          loadMode: block.loadMode,
+          targetPercent:
+            block.loadMode === "percent"
+              ? (block.targetPercent ?? null)
+              : null,
+          weightKg:
+            block.loadMode === "percent"
+              ? percentWeight
+              : (block.weightKg ?? null),
+          rpe: block.rpe ?? null,
+          restSec: block.restSec ?? null,
+          tempo: block.tempo ?? null,
+          notes: block.notes ?? null,
+          orderIndex: index,
+        };
+
+        if (block.id !== undefined) {
+          tx.update(strengthBlocks)
+            .set(values)
+            .where(
+              and(
+                eq(strengthBlocks.id, block.id),
+                eq(strengthBlocks.sessionId, payload.sessionId),
+              ),
+            )
+            .run();
+        } else {
+          tx.insert(strengthBlocks)
+            .values({
+              sessionId: payload.sessionId,
+              ...values,
+            })
+            .run();
+        }
+      });
+    });
+
+    refreshAthlete(payload.athleteId);
+    revalidatePath(`/athletes/${payload.athleteId}/sessions/${payload.sessionId}`);
+  } catch (error) {
+    if (error instanceof Error && error.message === "NEXT_REDIRECT") throw error;
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "digest" in error &&
+      typeof error.digest === "string" &&
+      error.digest.startsWith("NEXT_REDIRECT")
+    ) {
+      throw error;
+    }
+    console.error(error);
+    return { error: "No se pudo actualizar el entrenamiento" };
+  }
 }

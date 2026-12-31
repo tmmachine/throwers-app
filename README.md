@@ -26,6 +26,120 @@ La base de datos se crea en `data/throwers.db` (ignorada por git). Para usar otr
 ruta, define `DATABASE_PATH` con una ruta absoluta o relativa al proyecto (ver
 `.env.example`).
 
+## Autenticación y acceso
+
+El acceso está protegido con credenciales de entorno para el cuerpo técnico. No
+hay usuarios ni contraseñas en SQLite ni en el repositorio, y no existen
+credenciales por defecto.
+
+Variables obligatorias (ver `.env.example`; `.env` está ignorado por git):
+
+| Variable | Descripción |
+| --- | --- |
+| `AUTH_USERNAME` | Usuario único del cuerpo técnico (no vacío, máximo 200 caracteres). |
+| `AUTH_PASSWORD_HASH` | Hash `scrypt$N$r$p$sal$hash` de la contraseña. |
+| `AUTH_SECRET` | Secreto de firma HMAC de la cookie de sesión (mínimo 32 caracteres). |
+
+Generar el hash de la contraseña sin dejarla en el historial (mínimo 12
+caracteres):
+
+```bash
+npm run auth:hash
+# En entornos no interactivos: printf '%s' 'contraseña-larga' | npm run auth:hash --silent
+```
+
+Generar un `AUTH_SECRET` aleatorio:
+
+```bash
+openssl rand -base64 48
+```
+
+Copia los valores a `.env` y arranca la aplicación. Sin las tres variables
+válidas el sistema **falla cerrado**: las rutas protegidas responden `503` sin
+datos, el login no emite cookie y las Server Actions se rechazan sin escribir.
+La validación es perezosa (en tiempo de petición), por lo que `npm run build`
+funciona en CI sin secretos.
+
+La sesión viaja en una cookie `throwers_session` firmada con HMAC-SHA256,
+`HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` en producción y caducidad
+absoluta de 12 horas. En producción es obligatorio servir la aplicación por
+HTTPS (el despliegue con Caddy de las issues #43/#54 lo gestiona); sin HTTPS la
+cookie `Secure` no se envía. Rotar `AUTH_SECRET` invalida todas las sesiones y
+rotar la contraseña requiere regenerar `AUTH_PASSWORD_HASH`.
+
+Limitaciones conocidas:
+
+- No hay revocación individual de sesiones en servidor; caducan a las 12 horas
+  o al rotar `AUTH_SECRET`.
+- La mitigación de fuerza bruta es en memoria por IP (5 intentos fallidos en
+  15 minutos bloquean la IP 15 minutos, con retardo progresivo acotado). Un
+  reinicio limpia los contadores y no se comparte entre instancias; el proxy
+  inverso (Caddy/WAF) es una capa complementaria recomendable.
+- La IP se toma de `x-forwarded-for` / `x-real-ip`, por lo que la aplicación
+  debe estar detrás del proxy inverso.
+
+Verificación reproducible del acceso:
+
+1. Configura un `.env` con las tres variables y arranca con `npm run dev` (o
+   `npm run build && npm start`).
+2. Sin cookie, `curl -i http://localhost:3000/` responde `307`/`302` a
+   `/login`; `GET /login` responde `200`; las rutas de atletas redirigen a
+   `/login`.
+3. Un POST de Server Action sin sesión (cabecera `Next-Action` o método no GET)
+   responde `401` sin modificar la base de datos.
+4. Inicia sesión en `/login` con usuario y contraseña válidos: se emite la
+   cookie y redirige a `/`; las rutas y acciones funcionan con normalidad.
+5. Pulsa «Salir»: se elimina la cookie y se redirige a `/login`; las peticiones
+   posteriores vuelven a ser denegadas.
+6. Comprobaciones del repositorio: `npm run check`,
+   `npx --yes @fission-ai/openspec@2.4.1 validate --all --strict` y
+   `./scripts/post-edit-hook.sh`.
+
+## Despliegue en producción
+
+El runbook completo está en [`docs/deployment.md`](docs/deployment.md). Resumen
+de la arquitectura: Oracle Cloud Always Free (VM Ubuntu 24.04), Docker Compose
+con servicios `migrate` (one-shot), `app` (Next.js standalone, usuario no root)
+y `caddy` (TLS Let's Encrypt + Basic Auth provisional), volumen persistente
+`/srv/throwers/data:/app/data` y backups fuera de la VM en Oracle Cloud Object
+Storage.
+
+El workflow `.github/workflows/publish-image.yml` publica la imagen multi-arquitectura
+(`linux/amd64` y `linux/arm64`) en GHCR al publicar una GitHub Release de
+`main`, con etiquetas inmutables `vX.Y.Z` y `sha-<commit>` para la aplicación y
+`vX.Y.Z-migrate` / `sha-<commit>-migrate` para las migraciones.
+
+Variables de producción (ver `.env.example`; nunca guardes secretos reales en
+git; los valores con `$` van entre comillas simples en `.env`):
+
+| Variable | Descripción |
+| --- | --- |
+| `DOMAIN` | Subdominio público servido por Caddy con TLS automático. |
+| `BASIC_AUTH_USER` | Usuario de HTTP Basic Auth provisional de Caddy. |
+| `BASIC_AUTH_PASSWORD_HASH` | Hash bcrypt generado con `caddy hash-password`. |
+| `AUTH_USERNAME` | Usuario de la autenticación de aplicación (#48). |
+| `AUTH_PASSWORD_HASH` | Hash scrypt generado con `npm run auth:hash`. |
+| `AUTH_SECRET` | Secreto de firma HMAC de la cookie de sesión (mínimo 32 caracteres). |
+| `THROWERS_IMAGE` | Imagen inmutable del runner en GHCR (`vX.Y.Z` o `sha-...`). |
+| `THROWERS_MIGRATE_IMAGE` | Imagen inmutable de migraciones/seed en GHCR. |
+| `THROWERS_DATA_DIR` | Directorio del host montado en `/app/data` (por defecto `/srv/throwers/data`). |
+| `DATABASE_PATH` | Ruta de SQLite en el host para los scripts de backup/restore. |
+| `BACKUP_DIR` | Directorio local de backups (por defecto `/srv/throwers/backups`). |
+| `BACKUP_S3_ENDPOINT` | Endpoint S3 compatible de Oracle Cloud Object Storage. |
+| `BACKUP_S3_BUCKET` | Bucket privado de backups. |
+| `BACKUP_S3_REGION` | Región del bucket/endpoint. |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | Credenciales S3 limitadas al bucket. |
+| `BACKUP_ALERT_WEBHOOK_URL` | URL opcional que recibe un POST JSON si falla el backup. |
+
+Herramientas operativas del repositorio:
+
+- `scripts/backup-sqlite.sh`: backup online, compresión, verificación,
+  retención de 7 diarios + 4 semanales y subida a Object Storage.
+- `scripts/verify-sqlite-backup.sh`: comprueba integridad y tablas principales
+  restaurando en un directorio temporal.
+- `scripts/restore-sqlite-backup.sh`: descarga/verifica/restaura con confirmación
+  explícita, copia previa de la base y parada/arranque controlados.
+
 ## Solución de problemas
 
 A continuación se documentan los errores más comunes del flujo OpenSpec y GitHub Actions, junto con sus soluciones:
@@ -71,6 +185,7 @@ A continuación se documentan los errores más comunes del flujo OpenSpec y GitH
 | `npm run openspec:list` | Lista los changes activos |
 | `npm run spec:gate` | Comprueba que el código tiene su change de OpenSpec |
 | `npm run post-edit` | ESLint de archivos cambiados + typecheck |
+| `npm run auth:hash` | Genera un hash scrypt para `AUTH_PASSWORD_HASH` |
 | `npm run git:feature -- <slug>` | Crea `feature/<slug>` desde `develop` |
 | `npm run git:fix -- <slug>` | Crea `fix/<slug>` desde `develop` |
 | `npm run git:release -- <version>` | Crea `release/<version>` y sube la versión |
@@ -90,6 +205,10 @@ El proceso completo está en `AGENTS.md` y en la skill
    `status:awaiting-approval`.
 3. Un maintainer responde `/approve` o aplica `status:approved`. Solo entonces
    se genera `tasks.md` y se implementa, delegando bloques a subagentes.
+   Antes de aprobar, si `Spec Review` emite `CAMBIOS`, la propuesta puede
+   corregirse con `/agent fix` o mediante la autocorrección disparada por
+   `review:changes-requested` (máximo 2 intentos automáticos) sin salir de
+   `status:awaiting-approval`.
 4. `./scripts/post-edit-hook.sh` ejecuta ESLint + typecheck tras cada edición.
 5. `CI` y `OpenSpec` validan la PR; `OpenSpec` bloquea código sin change (salvo
    `spec:skip`). `Gitflow` valida rama y base. Nada entra en `main` o `develop`
@@ -118,7 +237,7 @@ Solo se revisan issues abiertas con rama `feature/issue-<n>-*` o `fix/issue-<n>-
 - Secret de repositorio: `REVIEW_API_KEY` (solo necesario si `REVIEW_MODEL` empieza por `openrouter/`).
 - Alternativa sin clave: `REVIEW_MODEL=opencode/deepseek-v4.1-flash-free`.
 
-El paso de OpenCode solo recibe la clave del proveedor de revisión cuando el modelo la requiere; no recibe `GITHUB_TOKEN`, `AGENT_PAT` ni secretos de implementación. El comentario y las etiquetas se publican en pasos separados con un token de permisos mínimos (`contents: read`, `issues: write`).
+El paso de OpenCode solo recibe la clave del proveedor de revisión cuando el modelo la requiere; no recibe `GITHUB_TOKEN`, `AGENT_PAT` ni secretos de implementación. El comentario y las etiquetas se publican en pasos separados con un token de permisos mínimos (`contents: read`, `issues: write`). El job añade `actions: write` únicamente para invocar `workflow_dispatch` de la fase `fix` de `Agent dispatch`; ese permiso no se expone al paso de OpenCode.
 
 ### Límites gratuitos
 
@@ -138,12 +257,22 @@ Si falta configuración, el proveedor falla, hay rate limit, timeout o la salida
 
 El comentario incluye el SHA revisado, el modelo usado y las secciones de bloqueantes, avisos y sugerencias. La revisión automática **no sustituye** la revisión y aprobación humana.
 
+### Autocorrección de propuestas (`fix`)
+
+Cuando `Spec Review` emite `CAMBIOS`, el workflow aplica `review:changes-requested` y, si la issue está abierta, conserva `status:awaiting-approval`, no tiene `status:approved`, `status:in-progress` ni `status:done`, y hay rama y change válidos, publica un comentario con el marcador `<!-- spec-autofix-attempt -->` y dispara `Agent dispatch` en fase `fix` mediante `workflow_dispatch` (hasta 2 intentos automáticos por issue). Al alcanzar el límite se detiene la automatización y se pide intervención manual.
+
+- **Corrección manual:** un `OWNER`, `MEMBER` o `COLLABORATOR` puede comentar `/agent fix` o añadir la etiqueta `review:changes-requested` (esta última respeta el límite de 2 intentos) en una issue abierta con última revisión `Spec Review` con veredicto `CAMBIOS`. El comando `/agent fix` no consume el contador automático.
+- **Alcance:** la fase `fix` solo puede modificar `proposal.md`, `design.md` y `specs/**/spec.md` del change activo de la issue. El workflow rechaza cambios en `tasks.md`, `archive/`, código de producción o cualquier ruta fuera del change, ejecuta `openspec validate <change> --strict` y solo entonces hace commit y push a la rama de la issue.
+- **Resultado:** se republica `proposal.md` completo con el marcador `<!-- openspec-proposal-full:issue-<n> -->`, la issue permanece en `status:awaiting-approval` y `Spec Review` se relanza mediante `AGENT_PAT`; sin `AGENT_PAT` se comenta que un maintainer debe ejecutar `/review`. La fase `fix` nunca crea `tasks.md`, no implementa código, no archiva, no abre PR, no publica `/approve` ni cambia a `status:approved`/`status:in-progress`.
+- **Aprobación humana:** sigue siendo obligatoria; una autocorrección no aprueba la propuesta ni autoriza a implementar. Los comandos heredados `/opencode` y `/oc` están retirados y no forman parte de la automatización soportada.
+
 ### Activación
 
-Los disparadores `issues` e `issue_comment` solo ejecutan el workflow que está en la rama por defecto (`main`). Por tanto, el revisor empieza a funcionar cuando el change se integra en `develop` y se promueve a `main` mediante un release; hasta entonces solo se valida el workflow en CI.
+Los disparadores `issues` e `issue_comment` solo ejecutan el workflow que está en la rama por defecto (`main`). Por tanto, el revisor y la autocorrección (`Spec Review` → `Agent dispatch` fase `fix`, y el relanzamiento posterior de `Spec Review`) empiezan a funcionar cuando los workflows se integran en `develop` y se promueven a `main` mediante un release; hasta entonces solo se validan en CI o mediante `workflow_dispatch` cuando el workflow está disponible en la rama. Si `Agent dispatch` no dispone de `AGENT_PAT` o el límite de 2 intentos se ha agotado, la corrección debe pedirse manualmente con `/agent fix` o `/review`.
 
 ## Rutas
 
+- `/login` — acceso del cuerpo técnico (pública, sin datos de atletas).
 - `/` — listado y alta de atletas.
 - `/athletes/[athleteId]` — semana actual, sesiones, check-in rápido y molestias.
 - `/athletes/[athleteId]/sessions/new` — definición de entrenamiento con bloques

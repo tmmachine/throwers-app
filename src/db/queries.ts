@@ -1,5 +1,5 @@
-import { and, asc, desc, eq, gte, ne, sql } from "drizzle-orm";
-import { startOfWeekISO } from "../lib/date";
+import { and, asc, desc, eq, gte, lte, isNull, ne, or, sql } from "drizzle-orm";
+import { endOfWeekISO, startOfWeekISO } from "../lib/date";
 import { getDb } from "./index";
 import {
   athleteMaxes,
@@ -117,9 +117,15 @@ export function getWeeklySummary(
   weekStart: string = startOfWeekISO(),
 ) {
   const db = getDb();
+  const weekEnd = endOfWeekISO(weekStart);
   const inWeek = and(
     eq(sessions.athleteId, athleteId),
     gte(sessions.date, weekStart),
+    lte(sessions.date, weekEnd),
+  );
+  const completedWeek = and(
+    inWeek,
+    eq(sessions.status, "completada"),
   );
 
   const throwRow = db
@@ -129,7 +135,7 @@ export function getWeeklySummary(
     })
     .from(throwBlocks)
     .innerJoin(sessions, eq(throwBlocks.sessionId, sessions.id))
-    .where(inWeek)
+    .where(completedWeek)
     .get();
 
   const strengthRow = db
@@ -140,13 +146,14 @@ export function getWeeklySummary(
     })
     .from(strengthBlocks)
     .innerJoin(sessions, eq(strengthBlocks.sessionId, sessions.id))
-    .where(inWeek)
+    .where(completedWeek)
     .get();
 
   const sessionRow = db
     .select({
-      total: sql<number>`count(*)`,
+      planned: sql<number>`coalesce(sum(case when ${sessions.status} = 'planificada' then 1 else 0 end), 0)`,
       completed: sql<number>`coalesce(sum(case when ${sessions.status} = 'completada' then 1 else 0 end), 0)`,
+      total: sql<number>`coalesce(sum(case when ${sessions.status} != 'cancelada' then 1 else 0 end), 0)`,
     })
     .from(sessions)
     .where(inWeek)
@@ -159,22 +166,27 @@ export function getWeeklySummary(
       soreness: sql<number | null>`avg(${readinessLogs.soreness})`,
     })
     .from(readinessLogs)
+    .leftJoin(sessions, eq(readinessLogs.sessionId, sessions.id))
     .where(
       and(
         eq(readinessLogs.athleteId, athleteId),
         gte(readinessLogs.date, weekStart),
+        lte(readinessLogs.date, weekEnd),
+        or(isNull(readinessLogs.sessionId), eq(sessions.status, "completada")),
       ),
     )
     .get();
 
   return {
     weekStart,
+    weekEnd,
     throwBlocks: throwRow?.blocks ?? 0,
     attempts: throwRow?.attempts ?? 0,
     strengthBlocks: strengthRow?.blocks ?? 0,
     strengthSets: strengthRow?.sets ?? 0,
     tonnage: strengthRow?.tonnage ?? 0,
     sessionCount: sessionRow?.total ?? 0,
+    plannedCount: sessionRow?.planned ?? 0,
     completedCount: sessionRow?.completed ?? 0,
     avgEnergy: readinessRow?.energy ?? null,
     avgSleep: readinessRow?.sleep ?? null,

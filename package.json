@@ -1,6 +1,6 @@
 {
   "name": "throwers-app",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "private": true,
   "scripts": {
     "predev": "node scripts/setup.mjs",
@@ -21,6 +21,7 @@
     "openspec:list": "npx --yes @fission-ai/openspec@2.4.1 list",
     "spec:gate": "node scripts/ci-spec-gate.mjs",
     "post-edit": "./scripts/post-edit-hook.sh",
+    "auth:hash": "node scripts/auth-hash.mjs",
     "git:feature": "node scripts/branch-new.mjs feature",
     "git:fix": "node scripts/branch-new.mjs fix",
     "git:release": "node scripts/branch-new.mjs release",
@@ -29,7 +30,7 @@
   "dependencies": {
     "better-sqlite3": "^13.2.0",
     "drizzle-orm": "^0.45.4",
-    "next": "16.5.1",
+    "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "zod": "^4.6.7"
@@ -42,7 +43,7 @@
     "@types/react-dom": "^19",
     "drizzle-kit": "^0.31.11",
     "eslint": "^10",
-    "eslint-config-next": "16.5.1",
+    "eslint-config-next": "16.5.3",
     "tailwindcss": "4.3.5",
     "tsx": "^4.23.16",
     "typescript": "^5"
