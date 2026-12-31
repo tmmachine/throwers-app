@@ -205,6 +205,10 @@ El proceso completo está en `AGENTS.md` y en la skill
    `status:awaiting-approval`.
 3. Un maintainer responde `/approve` o aplica `status:approved`. Solo entonces
    se genera `tasks.md` y se implementa, delegando bloques a subagentes.
+   Antes de aprobar, si `Spec Review` emite `CAMBIOS`, la propuesta puede
+   corregirse con `/agent fix` o mediante la autocorrección disparada por
+   `review:changes-requested` (máximo 2 intentos automáticos) sin salir de
+   `status:awaiting-approval`.
 4. `./scripts/post-edit-hook.sh` ejecuta ESLint + typecheck tras cada edición.
 5. `CI` y `OpenSpec` validan la PR; `OpenSpec` bloquea código sin change (salvo
    `spec:skip`). `Gitflow` valida rama y base. Nada entra en `main` o `develop`
@@ -233,7 +237,7 @@ Solo se revisan issues abiertas con rama `feature/issue-<n>-*` o `fix/issue-<n>-
 - Secret de repositorio: `REVIEW_API_KEY` (solo necesario si `REVIEW_MODEL` empieza por `openrouter/`).
 - Alternativa sin clave: `REVIEW_MODEL=opencode/deepseek-v4.1-flash-free`.
 
-El paso de OpenCode solo recibe la clave del proveedor de revisión cuando el modelo la requiere; no recibe `GITHUB_TOKEN`, `AGENT_PAT` ni secretos de implementación. El comentario y las etiquetas se publican en pasos separados con un token de permisos mínimos (`contents: read`, `issues: write`).
+El paso de OpenCode solo recibe la clave del proveedor de revisión cuando el modelo la requiere; no recibe `GITHUB_TOKEN`, `AGENT_PAT` ni secretos de implementación. El comentario y las etiquetas se publican en pasos separados con un token de permisos mínimos (`contents: read`, `issues: write`). El job añade `actions: write` únicamente para invocar `workflow_dispatch` de la fase `fix` de `Agent dispatch`; ese permiso no se expone al paso de OpenCode.
 
 ### Límites gratuitos
 
@@ -253,9 +257,18 @@ Si falta configuración, el proveedor falla, hay rate limit, timeout o la salida
 
 El comentario incluye el SHA revisado, el modelo usado y las secciones de bloqueantes, avisos y sugerencias. La revisión automática **no sustituye** la revisión y aprobación humana.
 
+### Autocorrección de propuestas (`fix`)
+
+Cuando `Spec Review` emite `CAMBIOS`, el workflow aplica `review:changes-requested` y, si la issue está abierta, conserva `status:awaiting-approval`, no tiene `status:approved`, `status:in-progress` ni `status:done`, y hay rama y change válidos, publica un comentario con el marcador `<!-- spec-autofix-attempt -->` y dispara `Agent dispatch` en fase `fix` mediante `workflow_dispatch` (hasta 2 intentos automáticos por issue). Al alcanzar el límite se detiene la automatización y se pide intervención manual.
+
+- **Corrección manual:** un `OWNER`, `MEMBER` o `COLLABORATOR` puede comentar `/agent fix` o añadir la etiqueta `review:changes-requested` (esta última respeta el límite de 2 intentos) en una issue abierta con última revisión `Spec Review` con veredicto `CAMBIOS`. El comando `/agent fix` no consume el contador automático.
+- **Alcance:** la fase `fix` solo puede modificar `proposal.md`, `design.md` y `specs/**/spec.md` del change activo de la issue. El workflow rechaza cambios en `tasks.md`, `archive/`, código de producción o cualquier ruta fuera del change, ejecuta `openspec validate <change> --strict` y solo entonces hace commit y push a la rama de la issue.
+- **Resultado:** se republica `proposal.md` completo con el marcador `<!-- openspec-proposal-full:issue-<n> -->`, la issue permanece en `status:awaiting-approval` y `Spec Review` se relanza mediante `AGENT_PAT`; sin `AGENT_PAT` se comenta que un maintainer debe ejecutar `/review`. La fase `fix` nunca crea `tasks.md`, no implementa código, no archiva, no abre PR, no publica `/approve` ni cambia a `status:approved`/`status:in-progress`.
+- **Aprobación humana:** sigue siendo obligatoria; una autocorrección no aprueba la propuesta ni autoriza a implementar. Los comandos heredados `/opencode` y `/oc` están retirados y no forman parte de la automatización soportada.
+
 ### Activación
 
-Los disparadores `issues` e `issue_comment` solo ejecutan el workflow que está en la rama por defecto (`main`). Por tanto, el revisor empieza a funcionar cuando el change se integra en `develop` y se promueve a `main` mediante un release; hasta entonces solo se valida el workflow en CI.
+Los disparadores `issues` e `issue_comment` solo ejecutan el workflow que está en la rama por defecto (`main`). Por tanto, el revisor y la autocorrección (`Spec Review` → `Agent dispatch` fase `fix`, y el relanzamiento posterior de `Spec Review`) empiezan a funcionar cuando los workflows se integran en `develop` y se promueven a `main` mediante un release; hasta entonces solo se validan en CI o mediante `workflow_dispatch` cuando el workflow está disponible en la rama. Si `Agent dispatch` no dispone de `AGENT_PAT` o el límite de 2 intentos se ha agotado, la corrección debe pedirse manualmente con `/agent fix` o `/review`.
 
 ## Rutas
 
