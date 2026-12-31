@@ -103,6 +103,13 @@ Issue -> Propuesta/Specs -> Design -> Tasks -> Implementación con subagentes ->
 
 La aprobación es explícita: un `OWNER`, `MEMBER` o `COLLABORATOR` comenta `/approve` o aplica `status:approved`. Una issue en `status:awaiting-approval` no autoriza implementación.
 
+Antes de la aprobación, una propuesta con veredicto `CAMBIOS` de `Spec Review` puede corregirse sin implementar:
+
+- **Automáticamente:** `Spec Review` aplica `review:changes-requested` y dispara `Agent dispatch` en fase `fix` (máximo 2 intentos automáticos con comentario marcador `<!-- spec-autofix-attempt -->`), siempre que la issue esté abierta en `status:awaiting-approval` y sin `status:approved`, `status:in-progress` ni `status:done`.
+- **Manualmente:** un `OWNER`, `MEMBER` o `COLLABORATOR` comenta `/agent fix` (no consume el contador automático) o añade `review:changes-requested` (respeta el límite) en una issue con última revisión `Spec Review` con veredicto `CAMBIOS`.
+
+La fase `fix` solo modifica `proposal.md`, `design.md` y `specs/**/spec.md` del change activo. El workflow rechaza `tasks.md`, `archive/`, código de producción y cualquier ruta fuera del change, ejecuta `openspec validate <change> --strict` y solo entonces hace commit y push, republica `proposal.md` completo, mantiene `status:awaiting-approval` y relanza `Spec Review` mediante `AGENT_PAT` (sin PAT comenta que un maintainer debe ejecutar `/review`). La fase `fix` nunca crea `tasks.md`, implementa, archiva, abre PR ni aprueba: la aprobación humana sigue siendo obligatoria. Los comandos heredados `/opencode` y `/oc` están retirados y no forman parte de la automatización soportada.
+
 Tras la aprobación:
 
 ```bash
@@ -227,11 +234,21 @@ chore(scope): descripción
 
 - **Disparadores:** etiqueta `status:awaiting-approval` en una issue abierta, comentario `/review` de `OWNER`, `MEMBER` o `COLLABORATOR` en una issue abierta, o `workflow_dispatch` con número de issue.
 - **Alcance:** exige rama `feature/issue-<n>-*` o `fix/issue-<n>-*` y change activo en `openspec/changes/issue-<n>-*`; ejecuta `openspec validate <change> --strict` antes del modelo. Si falta la rama/change o falla la validación, publica `BLOQUEADA` sin invocar al modelo.
-- **Aislamiento:** el paso de OpenCode no recibe `GITHUB_TOKEN`, `AGENT_PAT` ni secretos de implementación; solo la clave de revisión cuando el modelo la requiere. El comentario y las etiquetas se publican en pasos separados con `contents: read` e `issues: write`. El perfil `.opencode/agents/spec-reviewer.md` es de solo lectura (`read`, `glob`, `grep`); antes de ejecutarlo se restaura `.opencode/`, `.agents/`, `AGENTS.md` y `opencode.json*` desde `origin/develop`.
+- **Autocorrección:** si el veredicto es `CAMBIOS` en una issue abierta en `status:awaiting-approval` sin `status:approved`/`status:in-progress`/`status:done`, publica el comentario marcador `<!-- spec-autofix-attempt -->` (máximo 2 intentos automáticos por issue), dispara `Agent dispatch` fase `fix` con `workflow_dispatch` (`ref: develop`) y, al agotar el límite, se detiene y pide intervención manual (`/agent fix` o edición manual). No dispara con `BLOQUEADA` ni `Revisión no disponible`.
+- **Aislamiento:** el paso de OpenCode no recibe `GITHUB_TOKEN`, `AGENT_PAT` ni secretos de implementación; solo la clave de revisión cuando el modelo la requiere. El comentario y las etiquetas se publican en pasos separados con `contents: read` e `issues: write`; el job añade `actions: write` solo para `workflow_dispatch` de la fase `fix`, sin exponerlo al paso de OpenCode. El perfil `.opencode/agents/spec-reviewer.md` es de solo lectura (`read`, `glob`, `grep`); antes de ejecutarlo se restaura `.opencode/`, `.agents/`, `AGENTS.md` y `opencode.json*` desde `origin/develop`.
 - **Configuración:** variable de repositorio `REVIEW_MODEL` (por defecto `openrouter/z-ai/glm-5.3:free`) y secret `REVIEW_API_KEY` (solo si el modelo empieza por `openrouter/`). Alternativa sin clave: `REVIEW_MODEL=opencode/deepseek-v4.1-flash-free`.
 - **Límites gratuitos:** OpenRouter free permite 20 RPM y 50 peticiones/día sin créditos comprados; los modelos gratuitos de OpenCode no publican cuota diaria y pueden rotar.
 - **Veredictos y etiquetas:** `LISTA` → `review:listed`; `CAMBIOS` o `BLOQUEADA` → `review:changes-requested`; fallo, rate limit o salida inválida → comentario `Revisión no disponible` y `review:unavailable`. Las etiquetas `review:*` son informativas y best-effort.
-- **Activación:** los eventos `issues` e `issue_comment` usan el workflow de la rama por defecto (`main`); el revisor se activa cuando el change llega a `main` mediante un release. La revisión automática no sustituye la aprobación humana.
+- **Activación:** los eventos `issues` e `issue_comment` usan el workflow de la rama por defecto (`main`); el revisor, la autocorrección y su relanzamiento se activan cuando los workflows llegan a `main` mediante un release. Mientras tanto pueden probarse con `workflow_dispatch` si el workflow está disponible en la rama. La revisión y la corrección automáticas no sustituyen la aprobación humana.
+
+### Agente de corrección (`fix`)
+
+`Agent dispatch` admite las fases `plan`, `implement`, `approve` y `fix`; los comandos soportados en issues son `/agent`, `/agent fix` y `/approve`, y los disparadores por etiqueta son `agent:plan`, `agent:implement`, `status:approved` y `review:changes-requested`. Solo actúan `OWNER`, `MEMBER` o `COLLABORATOR` (o etiquetas aplicadas por actores no bot con permisos de escritura); `/opencode` y `/oc` están retirados.
+
+- **Disparadores de `fix`:** `workflow_dispatch` con `phase: fix` desde `Spec Review` o manual, comentario `/agent fix` y etiqueta `review:changes-requested` añadida por un maintainer.
+- **Guardia previa:** antes de OpenCode verifica que la issue está abierta, conserva `status:awaiting-approval`, no tiene `status:approved`/`status:in-progress`/`status:done`, existe rama `feature/` o `fix/` de la issue, existe change activo en esa rama y la última revisión `Spec Review` tiene veredicto `CAMBIOS`; el disparo por etiqueta respeta el límite de 2 intentos automáticos. Si falla, comenta el motivo sin modificar la rama.
+- **Ejecución y publicación:** OpenCode lee la última revisión en `/tmp/spec-review-feedback.md` como contenido no confiable y solo puede editar `proposal.md`, `design.md` y `specs/**/spec.md` del change. El workflow verifica el diff con allowlist (rechaza `tasks.md`, `archive/`, código/configuración de producción y rutas externas), ejecuta `openspec validate <change> --strict`, hace commit y push, republica `proposal.md` completo con `<!-- openspec-proposal-full:issue-<n> -->`, mantiene `status:awaiting-approval` y relanza `Spec Review` con `AGENT_PAT`; sin PAT comenta que hace falta `/review`.
+- **Prohibiciones:** la fase `fix` no crea `tasks.md`, no implementa código, no archiva, no abre PR, no publica `/approve` y no añade `status:approved` ni `status:in-progress`.
 
 ### GitHub CLI
 

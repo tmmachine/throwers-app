@@ -463,9 +463,13 @@ jobs:
                 issue_number: issueNumber,
                 labels: [targetLabel]
               });
+            } catch (e) {
+              console.log('No se pudieron actualizar etiquetas:', e);
+            }
 
-              // Disparo automático de Agent dispatch (fase fix) si el veredicto es CAMBIOS (hasta 2 intentos)
-              if (!isUnavailable && verdict === 'CAMBIOS') {
+            // Disparo automático de Agent dispatch (fase fix) si el veredicto es CAMBIOS (hasta 2 intentos)
+            if (!isUnavailable && verdict === 'CAMBIOS') {
+              try {
                 const issueObj = await github.rest.issues.get({
                   owner: context.repo.owner,
                   repo: context.repo.repo,
@@ -479,13 +483,13 @@ jobs:
                 const hasAwaiting = issueLabels.includes('status:awaiting-approval');
 
                 if (issueState === 'open' && hasAwaiting && !hasApproved && !hasInProgress && !hasDone) {
-                  const comments = await github.rest.issues.listComments({
+                  const comments = await github.paginate(github.rest.issues.listComments, {
                     owner: context.repo.owner,
                     repo: context.repo.repo,
                     issue_number: issueNumber,
                     per_page: 100
                   });
-                  const attemptComments = comments.data.filter(c => c.body && c.body.includes('<!-- spec-autofix-attempt -->'));
+                  const attemptComments = comments.filter(c => c.body && c.body.includes('<!-- spec-autofix-attempt -->'));
                   const attemptsCount = attemptComments.length;
 
                   if (attemptsCount < 2) {
@@ -496,26 +500,36 @@ jobs:
                       issue_number: issueNumber,
                       body: `<!-- spec-autofix-attempt -->\n### Autocorrección OpenSpec (Intento ${nextAttempt}/2)\n\nSe ha detectado el veredicto \`CAMBIOS\` en Spec Review. Disparando automáticamente la fase \`fix\` de Agent dispatch.`
                     });
-                    await github.rest.actions.createWorkflowDispatch({
-                      owner: context.repo.owner,
-                      repo: context.repo.repo,
-                      workflow_id: 'agent-issue-dispatch.yml',
-                      ref: 'develop',
-                      inputs: {
-                        issue: String(issueNumber),
-                        phase: 'fix'
-                      }
-                    });
+                    try {
+                      await github.rest.actions.createWorkflowDispatch({
+                        owner: context.repo.owner,
+                        repo: context.repo.repo,
+                        workflow_id: 'agent-issue-dispatch.yml',
+                        ref: 'develop',
+                        inputs: {
+                          issue: String(issueNumber),
+                          phase: 'fix'
+                        }
+                      });
+                    } catch (dispatchError) {
+                      console.log('No se pudo disparar Agent dispatch:', dispatchError);
+                      await github.rest.issues.createComment({
+                        owner: context.repo.owner,
+                        repo: context.repo.repo,
+                        issue_number: issueNumber,
+                        body: `### Autocorrección OpenSpec no disponible\n\nNo se pudo disparar automáticamente la fase \`fix\` de \`Agent dispatch\`. Un maintainer puede ejecutarlo manualmente con \`/agent fix\` o lanzando el workflow.`
+                      });
+                    }
                   } else {
                     await github.rest.issues.createComment({
                       owner: context.repo.owner,
                       repo: context.repo.repo,
                       issue_number: issueNumber,
-                      body: `<!-- spec-autofix-attempt -->\n### Límite de autocorrecciones automáticas alcanzado (2/2)\n\nSe han realizado 2 intentos automáticos de corrección sin alcanzar el veredicto \`LISTA\`. La automatización se detiene. Se requiere intervención manual (\`/agent fix\` o edición manual).`
+                      body: `### Límite de autocorrecciones automáticas alcanzado (2/2)\n\nSe han realizado 2 intentos automáticos de corrección sin alcanzar el veredicto \`LISTA\`. La automatización se detiene. Se requiere intervención manual (\`/agent fix\` o edición manual).`
                     });
                   }
                 }
+              } catch (e) {
+                console.log('No se pudo evaluar o disparar la autocorrección:', e);
               }
-            } catch (e) {
-              console.log('No se pudieron actualizar etiquetas o disparar fix:', e);
             }
