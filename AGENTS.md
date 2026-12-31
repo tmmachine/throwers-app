@@ -241,6 +241,10 @@ chore(scope): descripción
 - **Veredictos y etiquetas:** `LISTA` → `review:listed`; `CAMBIOS` o `BLOQUEADA` → `review:changes-requested`; fallo, rate limit o salida inválida → comentario `Revisión no disponible` y `review:unavailable`. Las etiquetas `review:*` son informativas y best-effort.
 - **Activación:** los eventos `issues` e `issue_comment` usan el workflow de la rama por defecto (`main`); el revisor, la autocorrección y su relanzamiento se activan cuando los workflows llegan a `main` mediante un release. Mientras tanto pueden probarse con `workflow_dispatch` si el workflow está disponible en la rama. La revisión y la corrección automáticas no sustituyen la aprobación humana.
 
+### Sincronización de rama (Rebase automático)
+
+En las fases no-plan de `Agent dispatch` (`approve`, `implement`, `fix`), si existe una rama `feature/issue-<n>-*` o `fix/issue-<n>-*`, el workflow la actualiza automáticamente rebasándola sobre `origin/develop` antes de iniciar OpenCode y publicándola con `git push --force-with-lease`. Si se producen conflictos, el rebase se aborta, se comenta en la issue con los archivos afectados y se detiene la ejecución de forma segura sin tocar la rama remota. La fase `plan` no rebasa ramas existentes.
+
 ### Agente de corrección (`fix`)
 
 `Agent dispatch` admite las fases `plan`, `implement`, `approve` y `fix`; los comandos soportados en issues son `/agent`, `/agent fix` y `/approve`, y los disparadores por etiqueta son `agent:plan`, `agent:implement`, `status:approved` y `review:changes-requested`. Solo actúan `OWNER`, `MEMBER` o `COLLABORATOR` (o etiquetas aplicadas por actores no bot con permisos de escritura); `/opencode` y `/oc` están retirados.

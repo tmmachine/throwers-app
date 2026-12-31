@@ -162,7 +162,9 @@ A continuación se documentan los errores más comunes del flujo OpenSpec y GitH
   - **Recomendada:** Configura un secret `AGENT_PAT` (fine-grained con permisos de contenido, issues y PRs) para que las automatizaciones usen dicho token.
   - **Sin PAT:** Relanza manualmente los checks con `gh workflow run ci.yml --ref <rama>` y `gh workflow run ci-openspec.yml --ref <rama>`, o cierra y reabre la PR (`gh pr close <pr> && gh pr reopen <pr>`) para disparar el flujo de validación.
 
-### 5. Fallos en el agente revisor automático (`Spec Review`)
+### 6. Conflictos de rebase automático en fases no-plan del agente
+- **Causa:** Durante las fases `approve`, `implement` o `fix`, el workflow intenta rebasar la rama de la issue sobre `origin/develop`, pero hay cambios incompatibles.
+- **Solución:** El workflow aborta el rebase automáticamente, deja intacta la rama remota y publica un comentario en la issue indicando los archivos en conflicto. Debes clonar la rama localmente, resolver los conflictos, hacer commit y push (o reintentar tras actualizar), para que el agente u otro trigger pueda continuar.
 - **Causa:** El secret `REVIEW_API_KEY` no está configurado, el modelo elegido no está disponible, se ha alcanzado el rate limit del proveedor gratuito (OpenRouter) o la salida no contiene un veredicto válido.
 - **Solución:** Comprueba que la variable de repositorio `REVIEW_MODEL` y el secret `REVIEW_API_KEY` están definidos correctamente (si usas OpenRouter), o cambia a un modelo sin clave como `opencode/deepseek-v4.1-flash-free`. El workflow publicará un comentario `Revisión no disponible` y aplicará la etiqueta `review:unavailable`, sin bloquear la aprobación humana de la propuesta.
 
