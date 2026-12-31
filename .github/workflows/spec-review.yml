@@ -19,6 +19,7 @@ concurrency:
 permissions:
   contents: read
   issues: write
+  actions: write
 
 jobs:
   review:
@@ -462,6 +463,59 @@ jobs:
                 issue_number: issueNumber,
                 labels: [targetLabel]
               });
+
+              // Disparo automático de Agent dispatch (fase fix) si el veredicto es CAMBIOS (hasta 2 intentos)
+              if (!isUnavailable && verdict === 'CAMBIOS') {
+                const issueObj = await github.rest.issues.get({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: issueNumber
+                });
+                const issueState = issueObj.data.state;
+                const issueLabels = issueObj.data.labels.map(l => typeof l === 'string' ? l : l.name);
+                const hasApproved = issueLabels.includes('status:approved');
+                const hasInProgress = issueLabels.includes('status:in-progress');
+                const hasDone = issueLabels.includes('status:done');
+                const hasAwaiting = issueLabels.includes('status:awaiting-approval');
+
+                if (issueState === 'open' && hasAwaiting && !hasApproved && !hasInProgress && !hasDone) {
+                  const comments = await github.rest.issues.listComments({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    issue_number: issueNumber,
+                    per_page: 100
+                  });
+                  const attemptComments = comments.data.filter(c => c.body && c.body.includes('<!-- spec-autofix-attempt -->'));
+                  const attemptsCount = attemptComments.length;
+
+                  if (attemptsCount < 2) {
+                    const nextAttempt = attemptsCount + 1;
+                    await github.rest.issues.createComment({
+                      owner: context.repo.owner,
+                      repo: context.repo.repo,
+                      issue_number: issueNumber,
+                      body: `<!-- spec-autofix-attempt -->\n### Autocorrección OpenSpec (Intento ${nextAttempt}/2)\n\nSe ha detectado el veredicto \`CAMBIOS\` en Spec Review. Disparando automáticamente la fase \`fix\` de Agent dispatch.`
+                    });
+                    await github.rest.actions.createWorkflowDispatch({
+                      owner: context.repo.owner,
+                      repo: context.repo.repo,
+                      workflow_id: 'agent-issue-dispatch.yml',
+                      ref: 'develop',
+                      inputs: {
+                        issue: String(issueNumber),
+                        phase: 'fix'
+                      }
+                    });
+                  } else {
+                    await github.rest.issues.createComment({
+                      owner: context.repo.owner,
+                      repo: context.repo.repo,
+                      issue_number: issueNumber,
+                      body: `<!-- spec-autofix-attempt -->\n### Límite de autocorrecciones automáticas alcanzado (2/2)\n\nSe han realizado 2 intentos automáticos de corrección sin alcanzar el veredicto \`LISTA\`. La automatización se detiene. Se requiere intervención manual (\`/agent fix\` o edición manual).`
+                    });
+                  }
+                }
+              }
             } catch (e) {
-              console.log('No se pudieron actualizar etiquetas:', e);
+              console.log('No se pudieron actualizar etiquetas o disparar fix:', e);
             }
