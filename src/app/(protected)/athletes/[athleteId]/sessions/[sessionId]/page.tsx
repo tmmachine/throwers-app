@@ -267,15 +267,20 @@ export default async function SessionDetailPage({
                         <p className="text-[11px] text-zinc-600">tonelaje</p>
                       </div>
                     </div>
-                    <p className="mt-2 text-[11px] text-zinc-500">
-                      1RM estimado:{" "}
-                      {formatKg(
-                        estimateOneRepMax(
-                          block.weightKg ?? 0,
-                          block.reps,
-                        ),
-                      )}
-                    </p>
+                    {block.weightKg !== null &&
+                    block.weightKg !== undefined &&
+                    block.weightKg > 0 &&
+                    block.reps > 0 ? (
+                      <p className="mt-2 text-[11px] text-zinc-500">
+                        1RM estimado:{" "}
+                        {formatKg(
+                          estimateOneRepMax(
+                            block.weightKg,
+                            block.reps,
+                          ),
+                        )}
+                      </p>
+                    ) : null}
                     {block.notes ? (
                       <p className="mt-1 text-xs text-zinc-400">
                         {block.notes}
