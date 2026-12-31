@@ -2,6 +2,14 @@
 
 **Issue:** #91 — https://github.com/tmmachine/throwers-app/issues/91
 
+## Advisory Review Feedback Addressed (Fix Phase)
+
+- **Aviso 1 (Falta `tasks.md`):** Confirmado que `tasks.md` no debe crearse en fase `fix`. Se mantiene ausente hasta la aprobación humana (Fase 2).
+- **Aviso 2 & Sugerencia 1 (Detalle de modificación del rebase y pseudocódigo/pasos en `design.md`):** Se ha revisado y enriquecido el `design.md` para detallar el flujo de dos pasos: detección con guardado de SHA original sin `exit 1`, y paso dedicado de resolución con OpenCode, validaciones estrictas y rollback.
+- **Aviso 3 (Timeout):** Se especifica formalmente la ampliación de `timeout-minutes: 45` para el job.
+- **Aviso 4 & Sugerencia 5 (Validaciones previas):** Se reitera que el change de propuesta no compila código de producción, pero el workflow impone `POST_EDIT_MODE=ci ./scripts/post-edit-hook.sh`, `npm run check` y `openspec validate` estrictos tras la resolución y antes de la fase.
+- **Sugerencias 3 & 4:** El prompt de OpenCode para resolución evita estrategias destructivas (`-X ours`/`-X theirs`), no recibe tokens de escritura y mantiene la coherencia de archivos. El desglose de `tasks.md` y la actualización de documentación posterior (`AGENTS.md`, `README.md`, skill) se programarán en la Fase 2 tras la aprobación humana.
+
 ## Why
 
 Cuando `Agent dispatch` rebasa una rama de issue sobre `origin/develop` y aparecen conflictos, el workflow se detiene y exige resolución manual. En ramas que esperan aprobación o revisión es frecuente que `develop` haya avanzado y surjan conflictos en documentación, workflows o archivos generados. Se quiere que OpenCode intente resolverlos automáticamente, pero sin publicar nunca una resolución que no pase las validaciones del proyecto.
