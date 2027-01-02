@@ -241,9 +241,9 @@ chore(scope): descripción
 - **Veredictos y etiquetas:** `LISTA` → `review:listed`; `CAMBIOS` o `BLOQUEADA` → `review:changes-requested`; fallo, rate limit o salida inválida → comentario `Revisión no disponible` y `review:unavailable`. Las etiquetas `review:*` son informativas y best-effort.
 - **Activación:** los eventos `issues` e `issue_comment` usan el workflow de la rama por defecto (`main`); el revisor, la autocorrección y su relanzamiento se activan cuando los workflows llegan a `main` mediante un release. Mientras tanto pueden probarse con `workflow_dispatch` si el workflow está disponible en la rama. La revisión y la corrección automáticas no sustituyen la aprobación humana.
 
-### Sincronización de rama (Rebase automático)
+### Sincronización de rama y resolución automática de rebase
 
-En las fases no-plan de `Agent dispatch` (`approve`, `implement`, `fix`), si existe una rama `feature/issue-<n>-*` o `fix/issue-<n>-*`, el workflow la actualiza automáticamente rebasándola sobre `origin/develop` antes de iniciar OpenCode y publicándola con `git push --force-with-lease`. Si se producen conflictos, el rebase se aborta, se comenta en la issue con los archivos afectados y se detiene la ejecución de forma segura sin tocar la rama remota. La fase `plan` no rebasa ramas existentes.
+En las fases no-plan de `Agent dispatch` (`approve`, `implement`, `fix`), si existe una rama `feature/issue-<n>-*` o `fix/issue-<n>-*`, el workflow la actualiza automáticamente rebasándola sobre `origin/develop`. Si se producen conflictos, el workflow captura el SHA original, aborta el rebase inicial e intenta una resolución automática con OpenCode usando un prompt acotado y validando estrictamente el resultado mediante `POST_EDIT_MODE=ci ./scripts/post-edit-hook.sh`, `npm run check` y `npx @fission-ai/openspec@2.4.1 validate --all --strict`. Si todo pasa, publica con `git push --force-with-lease` y comenta los archivos en conflicto en la issue; si alguna validación falla, aplica un rollback estricto (`git reset --hard` al SHA original), no modifica la rama remota y detiene la ejecución. La fase `plan` no rebasa ramas existentes.
 
 ### Agente de corrección (`fix`)
 
