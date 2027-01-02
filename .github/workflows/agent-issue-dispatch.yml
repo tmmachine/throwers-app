@@ -204,6 +204,14 @@ jobs:
             echo "::warning::No hay rama feature/fix para la issue #${ISSUE_NUMBER}; el agente la creará desde develop."
           fi
 
+      - name: Configure git
+        env:
+          GH_TOKEN: ${{ secrets.AGENT_PAT != '' && secrets.AGENT_PAT || github.token }}
+        run: |
+          git config user.name "opencode[bot]"
+          git config user.email "opencode[bot]@users.noreply.github.com"
+          gh auth setup-git
+
       - name: Rebase issue branch onto develop
         id: rebase
         if: steps.phase.outputs.phase != 'plan' && steps.checkout-branch.outputs.branch != ''
@@ -217,7 +225,14 @@ jobs:
           git fetch origin develop
           echo "original_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           if ! git rebase origin/develop; then
+            conflicts=$(git diff --name-only --diff-filter=U || true)
+            if [ -z "$conflicts" ]; then
+              git rebase --abort >/dev/null 2>&1 || true
+              echo "::error::El rebase de $BRANCH falló sin archivos en conflicto; se requiere revisión manual."
+              exit 1
+            fi
             echo "¡Conflicto de rebase detectado en la rama $BRANCH!"
+            printf '%s\n' "$conflicts"
             git rebase --abort
             echo "needs_resolution=true" >> "$GITHUB_OUTPUT"
             echo "Rebase con conflictos detectados; se intentará resolución automática con OpenCode."
@@ -258,14 +273,6 @@ jobs:
         run: |
           npm install -g @opencode/cli@2.5.1
           opencode --version
-
-      - name: Configure git
-        env:
-          GH_TOKEN: ${{ secrets.AGENT_PAT != '' && secrets.AGENT_PAT || github.token }}
-        run: |
-          git config user.name "opencode[bot]"
-          git config user.email "opencode[bot]@users.noreply.github.com"
-          gh auth setup-git
 
       - name: Resolve rebase conflicts with OpenCode
         id: resolve-rebase
