@@ -26,9 +26,9 @@ Nunca auto-apruebes una propuesta ni pases a la Fase 2, 3 o 4 si la fase indicad
 - No commitees secretos, `.env`, `data/*.db` ni artefactos de build.
 - Ejecuta `./scripts/post-edit-hook.sh` tras cada edición de código y no marques una tarea como completada si falla.
 
-## Sincronización de rama (Rebase automático)
+## Sincronización de rama y resolución automática de rebase
 
-En las fases no-plan de `Agent dispatch` (`approve`, `implement`, `fix`), si existe una rama `feature/issue-<num>-*` o `fix/issue-<num>-*`, el workflow la actualiza automáticamente rebasándola sobre `origin/develop` antes de iniciar OpenCode y publicándola con `git push --force-with-lease`. Si se producen conflictos, el rebase se aborta, se comenta en la issue con los archivos afectados y se detiene la ejecución de forma segura sin tocar la rama remota. La fase `plan` no rebasa ramas existentes.
+En las fases no-plan de `Agent dispatch` (`approve`, `implement`, `fix`), si existe una rama `feature/issue-<num>-*` o `fix/issue-<num>-*`, el workflow la actualiza automáticamente rebasándola sobre `origin/develop`. Si se producen conflictos, el workflow captura el SHA original, aborta el rebase inicial e intenta una resolución automática con OpenCode usando un prompt acotado y validando estrictamente el resultado mediante `POST_EDIT_MODE=ci ./scripts/post-edit-hook.sh`, `npm run check` y `npx @fission-ai/openspec@2.4.1 validate --all --strict`. Si todo pasa, publica con `git push --force-with-lease` y comenta los archivos en conflicto en la issue; si alguna validación falla, aplica un rollback estricto (`git reset --hard` al SHA original), no modifica la rama remota y detiene la ejecución. La fase `plan` no rebasa ramas existentes.
 
 ## Fase 1 — Intake desde la issue
 
