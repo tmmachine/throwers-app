@@ -107,7 +107,7 @@ jobs:
           echo "tags_migrate=${image}:${TAG}-migrate,${image}:sha-${SHORT_SHA}-migrate" >> "$GITHUB_OUTPUT"
 
       - name: Build and push runner
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           target: runner
@@ -122,7 +122,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=runner
 
       - name: Build and push migrate
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           target: migrate
